@@ -346,13 +346,13 @@ class MainWindow(Gtk.ApplicationWindow):
         self.show_legend_switch.connect("notify::active", self._on_show_legend_toggled)
         box.append(self._row(_("Show legend"), self.show_legend_switch))
         self.legend_dropdown = _dropdown(
-            [config.LEGEND_POSITION_LABELS[p] for p in config.LEGEND_POSITIONS],
+            [_(config.LEGEND_POSITION_LABELS[p]) for p in config.LEGEND_POSITIONS],
             _index_of(list(config.LEGEND_POSITIONS), str(styling.get("legend_position", "right"))))
         self.legend_dropdown.connect("notify::selected", self._on_legend_position_changed)
         box.append(self._row(_("Legend position"), self.legend_dropdown))
 
         self.theme_dropdown = _dropdown(
-            [config.THEME_LABELS[t] for t in config.THEMES],
+            [_(config.THEME_LABELS[t]) for t in config.THEMES],
             _index_of(list(config.THEMES), str(styling.get("theme", "dark"))))
         self.theme_dropdown.connect("notify::selected", self._on_theme_changed)
         box.append(self._row(_("Chart theme"), self.theme_dropdown))
@@ -407,13 +407,13 @@ class MainWindow(Gtk.ApplicationWindow):
 
         box.append(self._section_label(_("Chart")))
         self.chart_type_dropdown = _dropdown(
-            [config.CHART_TYPE_LABELS[c] for c in config.CHART_TYPES],
+            [_(config.CHART_TYPE_LABELS[c]) for c in config.CHART_TYPES],
             _index_of(list(config.CHART_TYPES), str(animation.get("chart_type", "bar"))))
         self.chart_type_dropdown.connect("notify::selected", self._on_chart_type_changed)
         box.append(self._row(_("Chart type"), self.chart_type_dropdown))
 
         self.easing_dropdown = _dropdown(
-            [config.EASING_LABELS[e] for e in config.EASINGS],
+            [_(config.EASING_LABELS[e]) for e in config.EASINGS],
             _index_of(list(config.EASINGS), str(animation.get("easing", "ease_in_out"))))
         self.easing_dropdown.connect("notify::selected", self._on_easing_changed)
         box.append(self._row(_("Easing"), self.easing_dropdown))
@@ -431,7 +431,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         box.append(self._section_label(_("Pie options")))
         self.pie_direction_dropdown = _dropdown(
-            [config.PIE_DIRECTION_LABELS[d] for d in config.PIE_DIRECTIONS],
+            [_(config.PIE_DIRECTION_LABELS[d]) for d in config.PIE_DIRECTIONS],
             _index_of(list(config.PIE_DIRECTIONS),
                       str(animation.get("pie_direction", "cw"))))
         self.pie_direction_dropdown.connect("notify::selected",
@@ -518,7 +518,7 @@ class MainWindow(Gtk.ApplicationWindow):
         frame_label = self._section_label(_("Output format"))
         box.append(frame_label)
         self.format_dropdown = _dropdown(
-            [config.FORMAT_LABELS[f] for f in config.EXPORT_FORMATS],
+            [_(config.FORMAT_LABELS[f]) for f in config.EXPORT_FORMATS],
             _index_of(list(config.EXPORT_FORMATS), str(export.get("format", "mp4"))))
         self.format_dropdown.connect("notify::selected", self._on_format_changed)
         box.append(self._row(_("Format"), self.format_dropdown))
