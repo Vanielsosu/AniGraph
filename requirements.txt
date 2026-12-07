@@ -1,0 +1,6 @@
+# Runtime dependencies (the system provides GTK4/PyGObject via python-gi).
+matplotlib>=3.6
+numpy>=1.21
+
+# Test-only:
+# pytest>=7
