@@ -202,12 +202,12 @@ window automatically.
 
 Prebuilt AppImages are produced by `packaging/build_appimage.py`:
 
-| Artifact | Contents |
-|---|---|
-| `AnimatedCharts-<version>-x86_64-light.AppImage` | app code; uses system Python 3 + GTK4/libadwaita + matplotlib |
-| `AnimatedCharts-<version>-x86_64-full.AppImage` | Python, GTK4/libadwaita, matplotlib, fonts, icons, static ffmpeg |
-| `AnimatedCharts-<version>-aarch64-light.AppImage` | same as x86_64 light, for arm64 |
-| `AnimatedCharts-<version>-aarch64-full.AppImage` | same as x86_64 full, for arm64 |
+| Artifact | Size | Contents |
+|---|---|---|
+| `AnimatedCharts-<version>-x86_64-light.AppImage` | ~1.0 MiB | app code; uses system Python 3 + GTK4/libadwaita + matplotlib |
+| `AnimatedCharts-<version>-x86_64-full.AppImage` | ~304 MiB | Python, GTK4/libadwaita, matplotlib, fonts, icons, static ffmpeg |
+| `AnimatedCharts-<version>-aarch64-light.AppImage` | ~0.3 MiB | same as x86_64 light, for arm64 |
+| `AnimatedCharts-<version>-aarch64-full.AppImage` | ~326 MiB | same as x86_64 full, for arm64 |
 
 Build everything with:
 
@@ -221,6 +221,14 @@ resolves the Arch Linux package closure, then verifies the native images with
 `--check` and an Xvfb `--smoke` run.  Artifacts land in `dist/`.  The light
 builds need GTK4, PyGObject and matplotlib on the target system; the full builds
 only need glibc and a working display server.
+
+The aarch64 runtime shipped with AppImageKit 13 cannot mount zstd squashfs
+images, so the builder packages aarch64 with a gzip squashfs (and the
+AppImageKit-13 `appimagetool`, whose mksquashfs supports it).  Cross-arch
+verification can be reproduced without an arm64 board: extract the image with
+`qemu-aarch64-static --appimage-extract -L <glibc sysroot>` and run the bundled
+`usr/bin/python3.14 -m animated_charts --check` (and `--smoke` under Xvfb) the
+same way; this is how the arm64 full image was validated in this workspace.
 
 ## How the animation pipeline works
 

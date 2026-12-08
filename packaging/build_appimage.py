@@ -90,7 +90,7 @@ MIRRORS = {
         "runtime": None,
     },
     "aarch64": {
-        "base": "http://mirror.archlinuxarm.org/aarch64",
+        "base": "https://mirrors.tuna.tsinghua.edu.cn/archlinuxarm/aarch64",
         "db": "{base}/{repo}/{repo}.db",
         "pkg": "{base}/{repo}/{filename}",
         "runtime": "runtime-aarch64",
@@ -126,30 +126,38 @@ def read_version() -> str:
     return match.group(1) if match else "0.0.0"
 
 
-def download(url: str, dest: Path, retries: int = 5) -> Path:
+def download(url: str, dest: Path, retries: int = 4) -> Path:
     if dest.is_file() and dest.stat().st_size > 0:
         return dest
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
     last_error = None
     for attempt in range(1, retries + 1):
-        try:
-            log(f"downloading {url} (attempt {attempt})")
-            with urllib_request(url) as response, open(tmp, "wb") as handle:
-                shutil.copyfileobj(response, handle, length=1 << 20)
+        log(f"downloading {url} (attempt {attempt})")
+        result = subprocess.run(
+            [
+                "curl",
+                "-fsSL",
+                "--retry",
+                "2",
+                "--connect-timeout",
+                "30",
+                "--max-time",
+                "900",
+                "-o",
+                str(tmp),
+                url,
+            ],
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode == 0 and tmp.is_file() and tmp.stat().st_size > 0:
             tmp.replace(dest)
             return dest
-        except Exception as error:  # noqa: BLE001 - retried below
-            last_error = error
-            time.sleep(1.5 * attempt)
+        last_error = (result.stderr or "").strip()[-300:] or f"curl exit {result.returncode}"
+        tmp.unlink(missing_ok=True)
+        time.sleep(2 * attempt)
     raise RuntimeError(f"could not download {url}: {last_error}")
-
-
-def urllib_request(url: str):
-    import urllib.request
-
-    request = urllib.request.Request(url, headers={"User-Agent": "animated-charts-build/1"})
-    return urllib.request.urlopen(request, timeout=300)  # noqa: S310 - fixed https mirrors
 
 
 # --------------------------------------------------------------------------
@@ -589,10 +597,18 @@ def build_light(appdir: Path, version: str) -> None:
 def package_appimage(appdir: Path, arch: str, mode: str, version: str) -> Path:
     DIST.mkdir(parents=True, exist_ok=True)
     output = DIST / f"AnimatedCharts-{version}-{arch}-{mode}.AppImage"
-    appimagetool = TOOLS / "appimagetool-x86_64.AppImage"
+    if arch == "aarch64":
+        # The release-13 aarch64 runtime cannot read zstd squashfs images and
+        # the continuous appimagetool only bundles a zstd mksquashfs, so use the
+        # AppImageKit-13 appimagetool, whose parallel mksquashfs supports gzip.
+        appimagetool = TOOLS / "appimagetool-legacy-x86_64.AppImage"
+    else:
+        appimagetool = TOOLS / "appimagetool-x86_64.AppImage"
     if not appimagetool.is_file():
         raise SystemExit(f"appimagetool not found at {appimagetool}")
     cmd = [str(appimagetool), "--no-appstream"]
+    if arch == "aarch64":
+        cmd.extend(["--comp", "gzip"])
     runtime = MIRRORS[arch]["runtime"]
     if runtime:
         runtime_path = TOOLS / runtime
