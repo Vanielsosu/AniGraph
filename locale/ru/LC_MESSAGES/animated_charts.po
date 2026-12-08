@@ -424,3 +424,222 @@ msgstr "Исправьте 1 проблему"
 msgid "Fix %d issues"
 msgstr "Исправьте %d проблем"
 
+
+msgid "Add"
+msgstr "Добавить"
+
+msgid "Add a valid expression to see a preview"
+msgstr "Добавьте корректное выражение, чтобы увидеть превью"
+
+msgid "Added %d marked point(s)"
+msgstr "Добавлено точек: %d"
+
+msgid "Added marked point at x = %s"
+msgstr "Добавлена точка при x = %s"
+
+msgid "At most %d marked points"
+msgstr "Не более %d отмеченных точек"
+
+msgid "Auto"
+msgstr "Авто"
+
+msgid "Axes & annotations"
+msgstr "Оси и подписи"
+
+msgid "Batch export cancelled"
+msgstr "Пакетный экспорт отменён"
+
+msgid "Batch export complete: %d files"
+msgstr "Пакетный экспорт завершён: файлов — %d"
+
+msgid "Batch export failed"
+msgstr "Пакетный экспорт не удался"
+
+msgid "Batch export resolutions"
+msgstr "Пакетный экспорт по разрешениям"
+
+msgid "Batch export started: %d files"
+msgstr "Пакетный экспорт запущен: файлов — %d"
+
+msgid "Chart projects"
+msgstr "Проекты графиков"
+
+msgid "Choose the Function graph chart type to use these settings."
+msgstr "Выберите тип графика «Функция», чтобы использовать эти настройки."
+
+msgid "Clear all"
+msgstr "Очистить всё"
+
+msgid "Click a point on the preview to mark it"
+msgstr "Щёлкните точку на превью, чтобы отметить её"
+
+msgid "Click the preview to mark a point"
+msgstr "Щёлкните по превью, чтобы отметить точку"
+
+msgid "Could not open project: %s"
+msgstr "Не удалось открыть проект: %s"
+
+msgid "Could not save project: %s"
+msgstr "Не удалось сохранить проект: %s"
+
+msgid "Curve"
+msgstr "Кривая"
+
+msgid "Dash-dotted guide lines"
+msgstr "Штрихпунктирные направляющие"
+
+msgid "Enter at least one x value"
+msgstr "Введите хотя бы одно значение x"
+
+msgid "Export cancelled"
+msgstr "Экспорт отменён"
+
+msgid "Export current frame"
+msgstr "Экспорт текущего кадра"
+
+msgid "Export current frame as PNG…"
+msgstr "Экспортировать текущий кадр как PNG…"
+
+msgid "Expression %d"
+msgstr "Выражение %d"
+
+msgid "Expression, e.g. sin(x)"
+msgstr "Выражение, например sin(x)"
+
+msgid "Expressions"
+msgstr "Выражения"
+
+msgid "Extras"
+msgstr "Дополнительно"
+
+msgid "Fill area under curve"
+msgstr "Заливка под кривой"
+
+msgid "Frame export failed: %s"
+msgstr "Не удалось экспортировать кадр: %s"
+
+msgid "Frame exported: %s"
+msgstr "Кадр экспортирован: %s"
+
+msgid "Function"
+msgstr "Функция"
+
+msgid "Function graphs use the Function tab; data rows are ignored."
+msgstr "Для графиков функций используется вкладка «Функция»; строки данных игнорируются."
+
+msgid "Invalid x value: %s"
+msgstr "Некорректное значение x: %s"
+
+msgid "Marked points"
+msgstr "Отмеченные точки"
+
+msgid "Maximum X"
+msgstr "Максимум X"
+
+msgid "Minimum X"
+msgstr "Минимум X"
+
+msgid "No marked points"
+msgstr "Нет отмеченных точек"
+
+msgid "No recent projects"
+msgstr "Нет недавних проектов"
+
+msgid "Open project"
+msgstr "Открыть проект"
+
+msgid "Open project…"
+msgstr "Открыть проект…"
+
+msgid "Optional expression %d"
+msgstr "Дополнительное выражение %d"
+
+msgid "Overwrite existing outputs?"
+msgstr "Перезаписать существующие файлы?"
+
+msgid "Pick on preview"
+msgstr "Выбрать на превью"
+
+msgid "Prefix, e.g. $"
+msgstr "Префикс, например $"
+
+msgid "Project loaded: %s"
+msgstr "Проект загружен: %s"
+
+msgid "Project saved: %s"
+msgstr "Проект сохранён: %s"
+
+msgid "Projects"
+msgstr "Проекты"
+
+msgid "Recent projects"
+msgstr "Недавние проекты"
+
+msgid "Remove marked point"
+msgstr "Удалить отмеченную точку"
+
+msgid "Rendering frame %d…"
+msgstr "Отрисовка кадра %d…"
+
+msgid "Reset range"
+msgstr "Сбросить диапазон"
+
+msgid "Samples"
+msgstr "Отсчёты"
+
+msgid "Save project"
+msgstr "Сохранить проект"
+
+msgid "Save project…"
+msgstr "Сохранить проект…"
+
+msgid "Select at least one batch resolution"
+msgstr "Выберите хотя бы одно разрешение для пакета"
+
+msgid "Show marked points"
+msgstr "Показывать отмеченные точки"
+
+msgid "Show point labels"
+msgstr "Показывать подписи точек"
+
+msgid "Starting batch export…"
+msgstr "Запуск пакетного экспорта…"
+
+msgid "Subtitle"
+msgstr "Подзаголовок"
+
+msgid "Suffix, e.g. %"
+msgstr "Суффикс, например %"
+
+msgid "Unsupported file type: %s"
+msgstr "Неподдерживаемый тип файла: %s"
+
+msgid "Value"
+msgstr "Значение"
+
+msgid "Value decimals"
+msgstr "Знаков после запятой"
+
+msgid "Value prefix"
+msgstr "Префикс значений"
+
+msgid "Value suffix"
+msgstr "Суффикс значений"
+
+msgid "X axis title"
+msgstr "Подпись оси X"
+
+msgid "X range"
+msgstr "Диапазон X"
+
+msgid "Y axis title"
+msgstr "Подпись оси Y"
+
+msgid "x values, comma separated"
+msgstr "значения x через запятую"
+
+msgid "System"
+msgstr "Системная"
+
+msgid "Function graph"
+msgstr "График функции"

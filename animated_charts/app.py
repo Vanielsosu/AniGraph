@@ -8,6 +8,7 @@ and results are marshalled back with ``GLib.idle_add``.
 
 from __future__ import annotations
 
+import copy
 import os
 import subprocess
 import threading
@@ -21,7 +22,8 @@ gi.require_version("Adw", "1")
 
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
-from . import config, data as data_mod, exporter, palettes, presets, renderer  # noqa: E402
+from . import (config, data as data_mod, exporter, functions, palettes, presets,  # noqa: E402
+               project, renderer)
 from .i18n import _  # noqa: E402
 
 PREVIEW_WIDTH = 960
@@ -85,6 +87,9 @@ class MainWindow(Gtk.ApplicationWindow):
         self._export_path_user_set = False
         self._suppress_slider = False
         self._suppress_language = False
+        self._marker_pick_mode = False
+        self._batch_state: dict | None = None
+        self._install_system_theme_watch()
         self._build_ui()
         self.connect("close-request", self._on_close_request)
         self._check_ffmpeg(initial=True)
@@ -110,6 +115,8 @@ class MainWindow(Gtk.ApplicationWindow):
         header.pack_start(self.language_dropdown)
         self.presets_button = self._build_presets_button()
         header.pack_end(self.presets_button)
+        self.projects_button = self._build_projects_button()
+        header.pack_end(self.projects_button)
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.ffmpeg_banner = Adw.Banner(
@@ -134,6 +141,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.notebook.append_page(self._scroll(self._build_animation_page()), Gtk.Label(label=_("Animation")))
         self.notebook.append_page(self._scroll(self._build_data_page()), Gtk.Label(label=_("Data")))
         self.notebook.append_page(self._scroll(self._build_export_page()), Gtk.Label(label=_("Export")))
+        self.notebook.append_page(self._scroll(self._build_function_page()), Gtk.Label(label=_("Function")))
         content.append(self.notebook)
 
         self.status_label = Gtk.Label(label="", xalign=0.0)
@@ -145,6 +153,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.set_titlebar(header)
         self.set_child(root)
         self._install_css()
+        self._install_drop_target()
         self._update_validation()
         self._update_frame_range(reset_value=True)
         self._sync_widgets_from_settings()
@@ -243,11 +252,15 @@ class MainWindow(Gtk.ApplicationWindow):
         self.placeholder_box.set_valign(Gtk.Align.CENTER)
         icon = Gtk.Image.new_from_icon_name("image-x-generic-symbolic")
         icon.set_pixel_size(48)
-        label = Gtk.Label(label=_("Add at least one item to see a preview"))
-        label.add_css_class("dim-label")
+        self.placeholder_label = Gtk.Label(label=_("Add at least one item to see a preview"))
+        self.placeholder_label.add_css_class("dim-label")
         self.placeholder_box.append(icon)
-        self.placeholder_box.append(label)
+        self.placeholder_box.append(self.placeholder_label)
         self.placeholder_box.set_visible(False)
+
+        click = Gtk.GestureClick()
+        click.connect("pressed", self._on_preview_clicked)
+        self.picture.add_controller(click)
 
         overlay = Gtk.Overlay()
         overlay.set_child(self.picture)
@@ -356,6 +369,46 @@ class MainWindow(Gtk.ApplicationWindow):
             _index_of(list(config.THEMES), str(styling.get("theme", "dark"))))
         self.theme_dropdown.connect("notify::selected", self._on_theme_changed)
         box.append(self._row(_("Chart theme"), self.theme_dropdown))
+
+        box.append(self._section_label(_("Axes & annotations")))
+        self.subtitle_entry = Gtk.Entry()
+        self.subtitle_entry.set_text(str(styling.get("subtitle", "")))
+        self.subtitle_entry.set_placeholder_text(_("Subtitle"))
+        self.subtitle_entry.connect("changed", self._on_subtitle_changed)
+        box.append(self._row(_("Subtitle"), self.subtitle_entry))
+        self.x_axis_entry = Gtk.Entry()
+        self.x_axis_entry.set_text(str(styling.get("x_axis_label", "")))
+        self.x_axis_entry.set_placeholder_text(_("X axis title"))
+        self.x_axis_entry.connect("changed", self._on_axis_label_changed, "x_axis_label")
+        box.append(self._row(_("X axis title"), self.x_axis_entry))
+        self.y_axis_entry = Gtk.Entry()
+        self.y_axis_entry.set_text(str(styling.get("y_axis_label", "")))
+        self.y_axis_entry.set_placeholder_text(_("Y axis title"))
+        self.y_axis_entry.connect("changed", self._on_axis_label_changed, "y_axis_label")
+        box.append(self._row(_("Y axis title"), self.y_axis_entry))
+
+        decimals_choices = [_("Auto"), "0", "1", "2", "3", "4"]
+        raw_decimals = styling.get("number_decimals")
+        decimals_index = 0
+        if raw_decimals is not None:
+            try:
+                decimals_index = max(0, min(4, int(raw_decimals))) + 1
+            except (TypeError, ValueError):
+                decimals_index = 0
+        self.decimals_dropdown = _dropdown(decimals_choices, decimals_index)
+        self.decimals_dropdown.connect("notify::selected", self._on_decimals_changed)
+        box.append(self._row(_("Value decimals"), self.decimals_dropdown))
+
+        self.prefix_entry = Gtk.Entry()
+        self.prefix_entry.set_text(str(styling.get("number_prefix", "")))
+        self.prefix_entry.set_placeholder_text(_("Prefix, e.g. $"))
+        self.prefix_entry.connect("changed", self._on_number_affix_changed, "number_prefix")
+        box.append(self._row(_("Value prefix"), self.prefix_entry))
+        self.suffix_entry = Gtk.Entry()
+        self.suffix_entry.set_text(str(styling.get("number_suffix", "")))
+        self.suffix_entry.set_placeholder_text(_("Suffix, e.g. %"))
+        self.suffix_entry.connect("changed", self._on_number_affix_changed, "number_suffix")
+        box.append(self._row(_("Value suffix"), self.suffix_entry))
         return box
 
     def _rebuild_styling_items(self) -> None:
@@ -461,18 +514,42 @@ class MainWindow(Gtk.ApplicationWindow):
         self.title_entry.connect("changed", self._on_title_changed)
         box.append(self.title_entry)
 
+        self.data_mode_hint = Gtk.Label(
+            label=_("Function graphs use the Function tab; data rows are ignored."),
+            xalign=0.0)
+        self.data_mode_hint.set_wrap(True)
+        self.data_mode_hint.add_css_class("dim-label")
+        self.data_mode_hint.set_visible(False)
+        box.append(self.data_mode_hint)
+
+        self.data_items_container = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         import_btn = Gtk.Button(label=_("Import CSV / JSON…"))
         import_btn.connect("clicked", self._on_import_data)
         add_btn = Gtk.Button(label=_("Add item"))
         add_btn.connect("clicked", self._on_add_item)
+        clear_btn = Gtk.Button(label=_("Clear all"))
+        clear_btn.connect("clicked", self._on_clear_items)
         buttons.append(import_btn)
         buttons.append(add_btn)
-        box.append(buttons)
+        buttons.append(clear_btn)
+        self.data_items_container.append(buttons)
+
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        label_header = Gtk.Label(label=_("Label"), xalign=0.0, hexpand=True)
+        value_header = Gtk.Label(label=_("Value"), xalign=0.0)
+        value_header.set_size_request(120, -1)
+        header.append(label_header)
+        header.append(value_header)
+        header.append(Gtk.Label(label="", width_chars=3))
+        for widget in (label_header, value_header):
+            widget.add_css_class("dim-label")
+        self.data_items_container.append(header)
 
         self.items_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self._rebuild_items_editor()
-        box.append(self.items_box)
+        self.data_items_container.append(self.items_box)
+        box.append(self.data_items_container)
 
         self.validation_label = Gtk.Label(label="", xalign=0.0)
         self.hint_label = Gtk.Label(label="", xalign=0.0)
@@ -565,6 +642,26 @@ class MainWindow(Gtk.ApplicationWindow):
         self.open_folder_switch.connect("notify::active", self._on_open_folder_toggled)
         box.append(self._row(_("Open folder after export"), self.open_folder_switch))
 
+        box.append(self._section_label(_("Extras")))
+        self.current_frame_button = Gtk.Button(label=_("Export current frame as PNG…"))
+        self.current_frame_button.connect("clicked", self._on_export_current_frame)
+        box.append(self.current_frame_button)
+
+        self.batch_switch = Gtk.Switch(active=bool(export.get("batch_resolutions")))
+        self.batch_switch.connect("notify::active", self._on_batch_toggled)
+        box.append(self._row(_("Batch export resolutions"), self.batch_switch))
+        batch_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        batch_sizes = list(export.get("batch_sizes") or ["1080p"])
+        self.batch_checks: dict[str, Gtk.CheckButton] = {}
+        for name in palettes.RESOLUTIONS:
+            check = Gtk.CheckButton(label=name)
+            check.set_active(name in batch_sizes)
+            check.connect("toggled", self._on_batch_size_toggled, name)
+            self.batch_checks[name] = check
+            batch_box.append(check)
+        self.batch_box = batch_box
+        box.append(batch_box)
+
         action_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.export_button = Gtk.Button(label=_("Export animation"))
         self.export_button.add_css_class("suggested-action")
@@ -594,9 +691,13 @@ class MainWindow(Gtk.ApplicationWindow):
         return data_mod.data_from_dict(self.settings.get("data", {}))
 
     def _spec(self) -> dict:
+        styling = dict(self.settings.get("styling", {}))
+        if str(styling.get("theme", "dark")) == "system":
+            styling["theme"] = "dark" if self._system_dark() else "light"
         return {
-            "styling": self.settings.get("styling", {}),
+            "styling": styling,
             "animation": self.settings.get("animation", {}),
+            "function": self.settings.get("function", {}),
         }
 
     def _current_frame(self) -> int:
@@ -642,7 +743,7 @@ class MainWindow(Gtk.ApplicationWindow):
     def _kick_preview(self) -> bool:
         self._preview_timeout_id = 0
         chart_data = self._current_data()
-        if not chart_data.items:
+        if not self._preview_ready():
             self._show_placeholder(True)
             return False
         self._preview_generation += 1
@@ -685,7 +786,25 @@ class MainWindow(Gtk.ApplicationWindow):
         self._show_placeholder(False)
         return False
 
+    def _preview_ready(self) -> bool:
+        """True when the current chart type has something to render."""
+
+        if str(self._animation().get("chart_type", "bar")) == "function":
+            ok, _hints = self._validation_issues()
+            return ok
+        return bool(self._current_data().items)
+
+    def _refresh_placeholder_text(self) -> None:
+        if not hasattr(self, "placeholder_label"):
+            return
+        if str(self._animation().get("chart_type", "bar")) == "function":
+            text = _("Add a valid expression to see a preview")
+        else:
+            text = _("Add at least one item to see a preview")
+        self.placeholder_label.set_text(text)
+
     def _show_placeholder(self, visible: bool) -> None:
+        self._refresh_placeholder_text()
         self.placeholder_box.set_visible(visible)
         self.picture.set_visible(not visible)
 
@@ -739,7 +858,7 @@ class MainWindow(Gtk.ApplicationWindow):
         if self._preview_busy or self._closing:
             return
         chart_data = self._current_data()
-        if not chart_data.items:
+        if not self._preview_ready():
             self._show_placeholder(True)
             return
         self._preview_generation += 1
@@ -807,11 +926,21 @@ class MainWindow(Gtk.ApplicationWindow):
         self.pie_direction_dropdown.set_sensitive(chart_type in ("pie", "donut"))
         self.start_angle_spin.set_sensitive(chart_type in ("pie", "donut"))
         self.explode_switch.set_sensitive(chart_type in ("pie", "donut"))
+        is_function = chart_type == "function"
+        if hasattr(self, "function_box"):
+            self.function_box.set_sensitive(is_function)
+            self.function_hint.set_visible(not is_function)
+        if hasattr(self, "data_items_container"):
+            self.data_items_container.set_visible(not is_function)
+            self.data_mode_hint.set_visible(is_function)
         show_legend = bool(self.settings["styling"].get("show_legend", True))
         self.legend_dropdown.set_sensitive(show_legend)
         self.transparent_switch.set_sensitive(True)
         self.background_button.set_sensitive(
             not bool(self.settings["styling"].get("background_transparent")))
+        if hasattr(self, "marker_pick_button"):
+            self.marker_pick_button.set_sensitive(is_function)
+        self._sync_batch_controls()
         self._sync_export_controls()
 
     def _sync_export_controls(self) -> None:
@@ -841,11 +970,22 @@ class MainWindow(Gtk.ApplicationWindow):
 
     # --------------------------------------------------------------- validation
 
-    def _update_validation(self) -> tuple[bool, list[str]]:
-        chart = self._current_data()
+    def _validation_issues(self) -> tuple[bool, list]:
+        return self._collect_issues()
+
+    def _collect_issues(self) -> tuple[bool, list]:
         chart_type = str(self._animation().get("chart_type", "bar"))
-        issues = data_mod.validate(chart, chart_type)
-        ok = not data_mod.has_errors(issues)
+        if chart_type == "function":
+            func = self.settings.get("function")
+            raw = functions.validate_function_settings(func if func else {})
+            issues = [data_mod.ValidationIssue(level, "function", message, hint or "")
+                      for level, message, hint in raw]
+        else:
+            issues = data_mod.validate(self._current_data(), chart_type)
+        return (not data_mod.has_errors(issues)), issues
+
+    def _update_validation(self) -> tuple[bool, list[str]]:
+        ok, issues = self._collect_issues()
         status_text = data_mod.format_status(issues)
         if hasattr(self, "validation_label"):
             self.validation_label.set_text(status_text)
@@ -984,6 +1124,10 @@ class MainWindow(Gtk.ApplicationWindow):
         index = dropdown.get_selected()
         if 0 <= index < len(config.CHART_TYPES):
             self.settings["animation"]["chart_type"] = config.CHART_TYPES[index]
+            if config.CHART_TYPES[index] != "function":
+                self._marker_pick_mode = False
+                if hasattr(self, "marker_pick_button"):
+                    self.marker_pick_button.set_active(False)
             self._on_animation_changed()
 
     def _on_easing_changed(self, dropdown: Gtk.DropDown, _pspec) -> None:
@@ -1090,13 +1234,17 @@ class MainWindow(Gtk.ApplicationWindow):
             return
         if gfile is None or gfile.get_path() is None:
             return
-        path = Path(gfile.get_path())
+        self._load_data_path(Path(gfile.get_path()))
+
+    def _load_data_path(self, path: Path) -> None:
         try:
             chart = data_mod.load_data_file(path)
         except (ValueError, OSError) as exc:
             self._set_status(_("Import failed: %s") % exc, error=True)
             return
         self.settings["data"] = data_mod.data_to_dict(chart)
+        if str(self._animation().get("chart_type", "bar")) == "function":
+            self.settings["animation"]["chart_type"] = "bar"
         self._rebuild_ui()
         self._set_status(_("Imported %d items from %s") % (len(chart.items), path.name))
 
@@ -1190,6 +1338,26 @@ class MainWindow(Gtk.ApplicationWindow):
         if not exporter.ffmpeg_available():
             self._set_status(_("ffmpeg is not available"), error=True)
             return
+        if bool(self.settings["export"].get("batch_resolutions")):
+            sizes = self._selected_batch_sizes()
+            if not sizes:
+                self._set_status(_("Select at least one batch resolution"), error=True)
+                self.notebook.set_current_page(3)
+                return
+            base = self._current_export_path()
+            paths = [(name, self._batch_path(base, name)) for name in sizes]
+            existing = [path for _name, path in paths if path.exists()]
+            if existing:
+                dialog = Gtk.AlertDialog()
+                dialog.set_message(_("Overwrite existing outputs?"))
+                dialog.set_detail("\n".join(str(path) for path in existing))
+                dialog.set_buttons([_("Cancel"), _("Overwrite")])
+                dialog.set_cancel_button(0)
+                dialog.set_default_button(0)
+                dialog.choose(self, None, self._on_batch_overwrite_answered, paths)
+                return
+            self._start_batch_export(paths)
+            return
         fmt = str(self.settings["export"].get("format", "mp4"))
         path = self._current_export_path()
         if fmt != "png_sequence" and path.exists():
@@ -1271,6 +1439,8 @@ class MainWindow(Gtk.ApplicationWindow):
         return False
 
     def _on_cancel_export(self, _button) -> None:
+        if self._batch_state is not None:
+            self._batch_state["cancelled"] = True
         if self._export_job is not None:
             self._export_job.cancel()
             self._set_status(_("Cancelling export…"))
@@ -1302,6 +1472,7 @@ class MainWindow(Gtk.ApplicationWindow):
         preset = presets.build_preset(path.stem, chart,
                                       self.settings["styling"],
                                       self.settings["animation"])
+        preset["function"] = dict(self.settings.get("function") or {})
         try:
             presets.save_preset(path, preset)
         except (OSError, ValueError) as exc:
@@ -1340,6 +1511,8 @@ class MainWindow(Gtk.ApplicationWindow):
         self.settings["data"] = preset.get("data", self.settings["data"])
         self.settings["styling"] = preset.get("styling", self.settings["styling"])
         self.settings["animation"] = preset.get("animation", self.settings["animation"])
+        if isinstance(preset.get("function"), dict):
+            self.settings["function"] = preset["function"]
         presets.add_recent(str(path))
         self._rebuild_ui()
         self._set_status(_("Preset loaded: %s") % path.name)
@@ -1378,6 +1551,632 @@ class MainWindow(Gtk.ApplicationWindow):
         self._check_ffmpeg(initial=True)
         if exporter.ffmpeg_available():
             self._set_status(_("ffmpeg found: %s") % exporter.ffmpeg_version())
+
+
+    # ----------------------------------------------------- function chart tab
+
+    def _function_settings(self) -> dict:
+        func = self.settings.setdefault("function", copy.deepcopy(config.DEFAULT_FUNCTION))
+        for key, value in config.DEFAULT_FUNCTION.items():
+            func.setdefault(key, copy.deepcopy(value))
+        return func
+
+    def _build_function_page(self) -> Gtk.Widget:
+        func = self._function_settings()
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        outer.set_margin_top(10)
+        outer.set_margin_bottom(10)
+        outer.set_margin_start(12)
+        outer.set_margin_end(12)
+
+        self.function_hint = Gtk.Label(
+            label=_("Choose the Function graph chart type to use these settings."),
+            xalign=0.0)
+        self.function_hint.set_wrap(True)
+        self.function_hint.add_css_class("dim-label")
+        outer.append(self.function_hint)
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.function_box = box
+        outer.append(box)
+
+        box.append(self._section_label(_("Expressions")))
+        expressions = list(func.get("expressions") or [])
+        self.function_expression_entries = []
+        for index in range(functions.MAX_EXPRESSIONS):
+            entry = Gtk.Entry()
+            if index == 0:
+                entry.set_placeholder_text(_("Expression, e.g. sin(x)"))
+            else:
+                entry.set_placeholder_text(_("Optional expression %d") % (index + 1))
+            if index < len(expressions):
+                entry.set_text(str(expressions[index]))
+            entry.connect("changed", self._on_function_expression_changed, index)
+            self.function_expression_entries.append(entry)
+            box.append(self._row(_("Expression %d") % (index + 1), entry))
+
+        box.append(self._section_label(_("X range")))
+        self.function_x_min_spin = self._spin(
+            -1000000.0, 1000000.0, 0.1, float(func.get("x_min", -6.2832)), 3)
+        self.function_x_min_spin.connect(
+            "value-changed", self._on_function_range_changed, "x_min")
+        box.append(self._row(_("Minimum X"), self.function_x_min_spin))
+        self.function_x_max_spin = self._spin(
+            -1000000.0, 1000000.0, 0.1, float(func.get("x_max", 6.2832)), 3)
+        self.function_x_max_spin.connect(
+            "value-changed", self._on_function_range_changed, "x_max")
+        box.append(self._row(_("Maximum X"), self.function_x_max_spin))
+        self.function_samples_spin = self._spin(
+            float(functions.MIN_SAMPLES), float(functions.MAX_SAMPLES), 10.0,
+            float(func.get("samples", 400)))
+        self.function_samples_spin.connect(
+            "value-changed", self._on_function_samples_changed)
+        box.append(self._row(_("Samples"), self.function_samples_spin))
+        reset_range = Gtk.Button(label=_("Reset range"))
+        reset_range.connect("clicked", self._on_reset_function_range)
+        box.append(reset_range)
+
+        box.append(self._section_label(_("Curve")))
+        self.function_area_switch = Gtk.Switch(active=bool(func.get("area_fill")))
+        self.function_area_switch.connect(
+            "notify::active", self._on_function_option_toggled, "area_fill")
+        box.append(self._row(_("Fill area under curve"), self.function_area_switch))
+
+        box.append(self._section_label(_("Marked points")))
+        marker_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.marker_entry = Gtk.Entry()
+        self.marker_entry.set_placeholder_text(_("x values, comma separated"))
+        self.marker_entry.set_hexpand(True)
+        self.marker_entry.connect("activate", self._on_add_markers)
+        add_marker = Gtk.Button(label=_("Add"))
+        add_marker.connect("clicked", self._on_add_markers)
+        marker_row.append(self.marker_entry)
+        marker_row.append(add_marker)
+        box.append(marker_row)
+
+        self.marker_pick_button = Gtk.ToggleButton(label=_("Pick on preview"))
+        self.marker_pick_button.set_tooltip_text(
+            _("Click a point on the preview to mark it"))
+        self.marker_pick_button.connect("toggled", self._on_marker_pick_toggled)
+        box.append(self.marker_pick_button)
+
+        self.markers_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self._rebuild_markers()
+        box.append(self.markers_box)
+
+        self.function_markers_switch = Gtk.Switch(
+            active=bool(func.get("markers_enabled", True)))
+        self.function_markers_switch.connect(
+            "notify::active", self._on_function_option_toggled, "markers_enabled")
+        box.append(self._row(_("Show marked points"), self.function_markers_switch))
+        self.function_guides_switch = Gtk.Switch(active=bool(func.get("guide_lines")))
+        self.function_guides_switch.connect(
+            "notify::active", self._on_function_option_toggled, "guide_lines")
+        box.append(self._row(_("Dash-dotted guide lines"), self.function_guides_switch))
+        self.function_point_labels_switch = Gtk.Switch(
+            active=bool(func.get("show_point_labels")))
+        self.function_point_labels_switch.connect(
+            "notify::active", self._on_function_option_toggled, "show_point_labels")
+        box.append(self._row(_("Show point labels"), self.function_point_labels_switch))
+        return outer
+
+    def _rebuild_markers(self) -> None:
+        box = getattr(self, "markers_box", None)
+        if box is None:
+            return
+        while (child := box.get_first_child()) is not None:
+            box.remove(child)
+        markers = list(self._function_settings().get("markers") or [])
+        if not markers:
+            hint = Gtk.Label(label=_("No marked points"), xalign=0.0)
+            hint.add_css_class("dim-label")
+            box.append(hint)
+            return
+        for index, value in enumerate(markers):
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            label = Gtk.Label(label=f"x = {float(value):g}", xalign=0.0, hexpand=True)
+            remove = Gtk.Button.new_from_icon_name("list-remove-symbolic")
+            remove.set_tooltip_text(_("Remove marked point"))
+            remove.connect("clicked", self._on_remove_marker, index)
+            row.append(label)
+            row.append(remove)
+            box.append(row)
+
+    def _on_function_expression_changed(self, _entry, index: int) -> None:
+        entries = getattr(self, "function_expression_entries", [])
+        if not (0 <= index < len(entries)):
+            return
+        exprs = [entry.get_text().strip() for entry in entries]
+        func = self._function_settings()
+        func["expressions"] = [text for text in exprs if text]
+        self._on_function_changed()
+
+    def _on_function_changed(self) -> None:
+        self._update_validation()
+        self._schedule_preview()
+        self._schedule_save()
+
+    def _on_function_range_changed(self, _spin, key: str) -> None:
+        func = self._function_settings()
+        if key == "x_min":
+            func["x_min"] = float(self.function_x_min_spin.get_value())
+        else:
+            func["x_max"] = float(self.function_x_max_spin.get_value())
+        self._on_function_changed()
+
+    def _on_function_samples_changed(self, _spin) -> None:
+        func = self._function_settings()
+        func["samples"] = max(functions.MIN_SAMPLES,
+                              min(functions.MAX_SAMPLES,
+                                  int(self.function_samples_spin.get_value())))
+        self._on_function_changed()
+
+    def _on_function_option_toggled(self, switch: Gtk.Switch, _pspec, key: str) -> None:
+        func = self._function_settings()
+        func[key] = bool(switch.get_active())
+        self._on_function_changed()
+
+    def _on_reset_function_range(self, _button) -> None:
+        func = self._function_settings()
+        func["x_min"] = -6.283185307179586
+        func["x_max"] = 6.283185307179586
+        func["samples"] = 400
+        self.function_x_min_spin.set_value(func["x_min"])
+        self.function_x_max_spin.set_value(func["x_max"])
+        self.function_samples_spin.set_value(func["samples"])
+        self._on_function_changed()
+
+    def _on_marker_pick_toggled(self, button: Gtk.ToggleButton) -> None:
+        self._marker_pick_mode = bool(button.get_active())
+        if self._marker_pick_mode:
+            self._set_status(_("Click the preview to mark a point"))
+
+    def _on_add_markers(self, _widget=None) -> None:
+        func = self._function_settings()
+        markers = list(func.get("markers") or [])
+        values: list[float] = []
+        for chunk in self.marker_entry.get_text().replace(";", ",").split(","):
+            chunk = chunk.strip()
+            if not chunk:
+                continue
+            try:
+                values.append(float(chunk))
+            except ValueError:
+                self._set_status(_("Invalid x value: %s") % chunk, error=True)
+                return
+        if not values:
+            self._set_status(_("Enter at least one x value"), error=True)
+            return
+        added = 0
+        for value in values:
+            if len(markers) >= functions.MAX_MARKERS:
+                self._set_status(
+                    _("At most %d marked points") % functions.MAX_MARKERS, error=True)
+                break
+            markers.append(value)
+            added += 1
+        func["markers"] = markers
+        self.marker_entry.set_text("")
+        self._rebuild_markers()
+        if added:
+            self._on_function_changed()
+            self._set_status(_("Added %d marked point(s)") % added)
+
+    def _on_remove_marker(self, _button, index: int) -> None:
+        func = self._function_settings()
+        markers = list(func.get("markers") or [])
+        if 0 <= index < len(markers):
+            markers.pop(index)
+            func["markers"] = markers
+        self._rebuild_markers()
+        self._on_function_changed()
+
+    def _on_preview_clicked(self, _gesture, _n_press, x: float, y: float) -> None:
+        if not self._marker_pick_mode:
+            return
+        if str(self._animation().get("chart_type", "bar")) != "function":
+            return
+        width = self.picture.get_width()
+        height = self.picture.get_height()
+        if width <= 0 or height <= 0:
+            return
+        scale = min(width / PREVIEW_WIDTH, height / PREVIEW_HEIGHT)
+        content_width = PREVIEW_WIDTH * scale
+        content_height = PREVIEW_HEIGHT * scale
+        origin_x = (width - content_width) / 2.0
+        origin_y = (height - content_height) / 2.0
+        if not (origin_x <= x <= origin_x + content_width
+                and origin_y <= y <= origin_y + content_height):
+            return
+        fraction = (x - origin_x) / content_width
+        func = self._function_settings()
+        x_min = float(func.get("x_min", -6.2832))
+        x_max = float(func.get("x_max", 6.2832))
+        value = x_min + fraction * (x_max - x_min)
+        self._add_function_marker(round(value, 3))
+        if hasattr(self, "marker_pick_button"):
+            self.marker_pick_button.set_active(False)
+        self._marker_pick_mode = False
+
+    def _add_function_marker(self, value: float) -> None:
+        func = self._function_settings()
+        markers = list(func.get("markers") or [])
+        if len(markers) >= functions.MAX_MARKERS:
+            self._set_status(_("At most %d marked points") % functions.MAX_MARKERS, error=True)
+            return
+        markers.append(float(value))
+        func["markers"] = markers
+        self._rebuild_markers()
+        self._on_function_changed()
+        self._set_status(_("Added marked point at x = %s") % f"{float(value):g}")
+
+    # ------------------------------------------------------ axes & annotations
+
+    def _on_subtitle_changed(self, entry: Gtk.Entry) -> None:
+        self.settings["styling"]["subtitle"] = entry.get_text()
+        self._on_style_changed()
+
+    def _on_axis_label_changed(self, entry: Gtk.Entry, key: str) -> None:
+        self.settings["styling"][key] = entry.get_text()
+        self._on_style_changed()
+
+    def _on_decimals_changed(self, dropdown: Gtk.DropDown, _pspec) -> None:
+        index = dropdown.get_selected()
+        if index == 0:
+            self.settings["styling"]["number_decimals"] = None
+        else:
+            self.settings["styling"]["number_decimals"] = max(0, min(4, index - 1))
+        self._on_style_changed()
+
+    def _on_number_affix_changed(self, entry: Gtk.Entry, key: str) -> None:
+        self.settings["styling"][key] = entry.get_text()
+        self._on_style_changed()
+
+    def _on_clear_items(self, _button) -> None:
+        self.settings["data"]["items"] = []
+        self._rebuild_items_editor()
+        self._rebuild_styling_items()
+        self._on_data_changed()
+
+    # -------------------------------------------------------------- projects
+
+    def _build_projects_button(self) -> Gtk.MenuButton:
+        popover = Gtk.Popover()
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        box.set_margin_top(8)
+        box.set_margin_bottom(8)
+        box.set_margin_start(8)
+        box.set_margin_end(8)
+        popover.set_child(box)
+        button = Gtk.MenuButton()
+        button.set_icon_name("folder-symbolic")
+        button.set_tooltip_text(_("Projects"))
+        button.set_popover(popover)
+        popover.connect("show", lambda *_: self._rebuild_projects_popover(box))
+        self._projects_popover_box = box
+        return button
+
+    def _rebuild_projects_popover(self, box: Gtk.Box) -> None:
+        while (child := box.get_first_child()) is not None:
+            box.remove(child)
+        save_btn = Gtk.Button(label=_("Save project…"))
+        save_btn.connect("clicked", self._on_save_project)
+        open_btn = Gtk.Button(label=_("Open project…"))
+        open_btn.connect("clicked", self._on_open_project)
+        box.append(save_btn)
+        box.append(open_btn)
+        box.append(Gtk.Separator())
+        header = Gtk.Label(label=_("Recent projects"), xalign=0.0)
+        header.add_css_class("ac-section-title")
+        box.append(header)
+        recent = project.recent_paths()
+        if recent:
+            for path in recent:
+                row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+                item = Gtk.Button(label=Path(path).name, hexpand=True)
+                item.set_tooltip_text(path)
+                item.connect("clicked", self._on_open_recent_project, path)
+                remove = Gtk.Button.new_from_icon_name("window-close-symbolic")
+                remove.set_tooltip_text(_("Remove from recent"))
+                remove.connect("clicked", self._on_remove_recent_project, path)
+                row.append(item)
+                row.append(remove)
+                box.append(row)
+        else:
+            empty = Gtk.Label(label=_("No recent projects"))
+            empty.add_css_class("dim-label")
+            box.append(empty)
+
+    def _on_save_project(self, _button) -> None:
+        dialog = Gtk.FileDialog()
+        dialog.set_title(_("Save project"))
+        dialog.set_initial_name("animated_chart" + project.PROJECT_SUFFIX)
+        dialog.save(self, None, self._on_save_project_done)
+
+    def _on_save_project_done(self, dialog: Gtk.FileDialog, result) -> None:
+        try:
+            gfile = dialog.save_finish(result)
+        except GLib.Error:
+            return
+        if gfile is None or gfile.get_path() is None:
+            return
+        path = Path(gfile.get_path())
+        if path.suffix.lower() != project.PROJECT_SUFFIX:
+            path = path.with_suffix(project.PROJECT_SUFFIX)
+        try:
+            project.save_project(path, self.settings)
+        except (OSError, ValueError) as exc:
+            self._set_status(_("Could not save project: %s") % exc, error=True)
+            return
+        project.add_recent(str(path))
+        self._set_status(_("Project saved: %s") % path.name)
+
+    def _on_open_project(self, _button) -> None:
+        dialog = Gtk.FileDialog()
+        dialog.set_title(_("Open project"))
+        file_filter = Gtk.FileFilter()
+        file_filter.set_name(_("Chart projects"))
+        file_filter.add_pattern("*" + project.PROJECT_SUFFIX)
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        filters.append(file_filter)
+        dialog.set_filters(filters)
+        dialog.set_default_filter(file_filter)
+        dialog.open(self, None, self._on_open_project_done)
+
+    def _on_open_project_done(self, dialog: Gtk.FileDialog, result) -> None:
+        try:
+            gfile = dialog.open_finish(result)
+        except GLib.Error:
+            return
+        if gfile is None or gfile.get_path() is None:
+            return
+        self._load_project_path(Path(gfile.get_path()))
+
+    def _on_open_recent_project(self, _button, path: str) -> None:
+        self._load_project_path(Path(path))
+
+    def _on_remove_recent_project(self, _button, path: str) -> None:
+        project.remove_recent(str(path))
+        if hasattr(self, "_projects_popover_box"):
+            self._rebuild_projects_popover(self._projects_popover_box)
+
+    def _load_project_path(self, path: Path) -> None:
+        try:
+            loaded = project.load_project(path)
+        except (OSError, ValueError) as exc:
+            self._set_status(_("Could not open project: %s") % exc, error=True)
+            return
+        preserve = {key: self.settings.get(key)
+                    for key in ("window_width", "window_height", "language")}
+        for section in ("data", "styling", "animation", "function", "export"):
+            if section in loaded:
+                self.settings[section] = loaded[section]
+        for key, value in preserve.items():
+            if value is not None:
+                self.settings[key] = value
+        project.add_recent(str(path))
+        self._rebuild_ui()
+        self._set_status(_("Project loaded: %s") % path.name)
+
+    # ----------------------------------------------------------- drag & drop
+
+    def _install_drop_target(self) -> None:
+        if getattr(self, "_drop_target_installed", False):
+            return
+        target = Gtk.DropTarget.new(Gio.File, Gdk.DragAction.COPY)
+        target.connect("drop", self._on_drop_file)
+        self.add_controller(target)
+        self._drop_target_installed = True
+
+    def _on_drop_file(self, _target, value, _x, _y) -> bool:
+        try:
+            path_text = value.get_path()
+        except AttributeError:
+            path_text = None
+        if not path_text:
+            return False
+        path = Path(path_text)
+        suffix = path.suffix.lower()
+        if suffix == project.PROJECT_SUFFIX:
+            self._load_project_path(path)
+        elif suffix in (".csv", ".json", ".txt"):
+            self._load_data_path(path)
+        else:
+            self._set_status(_("Unsupported file type: %s") % suffix, error=True)
+            return False
+        return True
+
+    # ---------------------------------------------------- batch / frame export
+
+    def _on_batch_toggled(self, switch: Gtk.Switch, _pspec) -> None:
+        self.settings["export"]["batch_resolutions"] = bool(switch.get_active())
+        self._sync_batch_controls()
+        self._schedule_save()
+
+    def _on_batch_size_toggled(self, _check, name: str) -> None:
+        self.settings["export"]["batch_sizes"] = self._selected_batch_sizes()
+        self._schedule_save()
+
+    def _selected_batch_sizes(self) -> list[str]:
+        return [name for name, check in getattr(self, "batch_checks", {}).items()
+                if check.get_active()]
+
+    def _sync_batch_controls(self) -> None:
+        if not hasattr(self, "batch_box"):
+            return
+        self.batch_box.set_sensitive(bool(self.batch_switch.get_active()))
+
+    def _batch_path(self, path: Path, name: str) -> Path:
+        path = Path(path).expanduser()
+        if path.suffix == "":
+            return path.with_name(f"{path.name}_{name}")
+        return path.with_name(f"{path.stem}_{name}{path.suffix}")
+
+    def _on_batch_overwrite_answered(self, dialog: Gtk.AlertDialog, result, paths: list) -> None:
+        try:
+            choice = dialog.choose_finish(result)
+        except GLib.Error:
+            return
+        if choice == 1:
+            self._start_batch_export(paths)
+
+    def _start_batch_export(self, paths: list[tuple[str, Path]]) -> None:
+        self._stop_playback()
+        self._batch_state = {"paths": list(paths), "index": 0, "cancelled": False}
+        self.progress_bar.set_fraction(0.0)
+        self.stage_label.set_text(_("Starting batch export…"))
+        self.eta_label.set_text("")
+        self.export_button.set_sensitive(False)
+        self.cancel_button.set_sensitive(True)
+        self._set_status(_("Batch export started: %d files") % len(paths))
+        self._start_next_batch_item()
+
+    def _start_next_batch_item(self) -> None:
+        state = self._batch_state
+        if state is None:
+            return
+        if state["cancelled"] or state["index"] >= len(state["paths"]):
+            self._finish_batch_export()
+            return
+        size_name, path = state["paths"][state["index"]]
+        width, height = palettes.RESOLUTIONS[size_name]
+        export = self.settings["export"]
+        options = exporter.ExportOptions(
+            format=str(export.get("format", "mp4")),
+            path=path,
+            width=int(width),
+            height=int(height),
+            fps=int(export.get("fps", 30)),
+            transparent=bool(export.get("transparent")),
+        )
+        total = len(state["paths"])
+        index = state["index"]
+
+        def on_progress(percent: float, stage: str, eta: str) -> None:
+            overall = (index + max(0.0, min(1.0, percent / 100.0))) / total * 100.0
+            GLib.idle_add(self._update_export_progress, overall,
+                          f"{size_name} ({index + 1}/{total}): {stage}", eta)
+
+        def on_done(ok: bool, message: str) -> None:
+            GLib.idle_add(self._batch_item_done, ok, message, path)
+
+        self._export_job = exporter.ExportJob(
+            self._spec(), self._current_data(), options,
+            on_progress=on_progress, on_done=on_done)
+        self._export_job.start()
+
+    def _batch_item_done(self, ok: bool, message: str, _path) -> bool:
+        self._export_job = None
+        state = self._batch_state
+        if state is None:
+            return False
+        if not ok:
+            state["cancelled"] = True
+            self.progress_bar.set_fraction(0.0)
+            self.stage_label.set_text(_("Export failed"))
+            self._set_status(message or _("Batch export failed"), error=True)
+            self._finish_batch_export()
+            return False
+        state["index"] += 1
+        if state["index"] >= len(state["paths"]):
+            self._finish_batch_export()
+        else:
+            self._start_next_batch_item()
+        return False
+
+    def _finish_batch_export(self) -> None:
+        state = self._batch_state
+        self._batch_state = None
+        self.cancel_button.set_sensitive(False)
+        self._sync_export_controls()
+        if state is None:
+            return
+        if state["cancelled"]:
+            self.progress_bar.set_fraction(0.0)
+            self.stage_label.set_text(_("Export cancelled"))
+            self._set_status(_("Batch export cancelled"))
+            return
+        self.progress_bar.set_fraction(1.0)
+        self.stage_label.set_text(_("Export complete"))
+        self.eta_label.set_text("")
+        self._set_status(_("Batch export complete: %d files") % len(state["paths"]))
+        if bool(self.settings["export"].get("open_folder")) and state["paths"]:
+            self._open_folder(state["paths"][0][1].parent)
+
+    def _on_export_current_frame(self, _button) -> None:
+        ok, _hints = self._update_validation()
+        if not ok:
+            self._set_status(_("Fix the data issues before exporting"), error=True)
+            return
+        dialog = Gtk.FileDialog()
+        dialog.set_title(_("Export current frame"))
+        dialog.set_initial_name(f"frame_{self._current_frame() + 1:04d}.png")
+        dialog.save(self, None, self._on_export_frame_path_done)
+
+    def _on_export_frame_path_done(self, dialog: Gtk.FileDialog, result) -> None:
+        try:
+            gfile = dialog.save_finish(result)
+        except GLib.Error:
+            return
+        if gfile is None or gfile.get_path() is None:
+            return
+        path = Path(gfile.get_path())
+        if path.suffix.lower() != ".png":
+            path = path.with_suffix(".png")
+        self._render_current_frame_to(path)
+
+    def _render_current_frame_to(self, path: Path) -> None:
+        export = self.settings["export"]
+        width = int(export.get("width", 1920))
+        height = int(export.get("height", 1080))
+        transparent = bool(export.get("transparent"))
+        frame = self._current_frame()
+        spec = self._spec()
+        chart_data = self._current_data()
+        self._set_status(_("Rendering frame %d…") % (frame + 1))
+
+        def worker() -> None:
+            try:
+                rgba = renderer.render_frame_rgba(
+                    spec, chart_data, frame, width, height, transparent=transparent)
+                path.write_bytes(renderer.rgba_to_png(rgba))
+            except Exception as exc:  # noqa: BLE001
+                GLib.idle_add(self._frame_export_failed, str(exc))
+                return
+            GLib.idle_add(self._frame_export_done, str(path))
+
+        threading.Thread(target=worker, name="frame-export", daemon=True).start()
+
+    def _frame_export_done(self, path_text: str) -> bool:
+        self._set_status(_("Frame exported: %s") % Path(path_text).name)
+        return False
+
+    def _frame_export_failed(self, message: str) -> bool:
+        self._set_status(_("Frame export failed: %s") % message, error=True)
+        return False
+
+    # ---------------------------------------------------------- system theme
+
+    def _install_system_theme_watch(self) -> None:
+        try:
+            manager = Adw.StyleManager.get_default()
+        except Exception:  # noqa: BLE001 - libadwaita unavailable in tests
+            return
+        if manager is not None:
+            manager.connect("notify::dark", self._on_system_theme_changed)
+
+    def _system_dark(self) -> bool:
+        try:
+            manager = Adw.StyleManager.get_default()
+        except Exception:  # noqa: BLE001
+            return True
+        if manager is None:
+            return True
+        return bool(manager.get_dark())
+
+    def _on_system_theme_changed(self, _manager, _pspec) -> None:
+        if str(self.settings["styling"].get("theme", "dark")) == "system":
+            self._schedule_preview()
 
 
 class AnimatedChartsApp(Gtk.Application):

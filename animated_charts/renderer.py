@@ -5,9 +5,9 @@ copied to a numpy RGBA array and released.  A module-level lock serialises
 rendering so preview workers and export workers can share the process without
 touching matplotlib from two threads at once.
 
-``spec`` is a dict with two sub-dicts::
+``spec`` is a dict with three sub-dicts::
 
-    {"styling": {...}, "animation": {...}}
+    {"styling": {...}, "animation": {...}, "function": {...}}
 
 ``data`` is :class:`animated_charts.data.ChartData` (duck-typed: ``.title`` and
 ``.items`` with ``.label``/``.value``/``.color``).
@@ -23,8 +23,9 @@ import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 from matplotlib.patches import Wedge
+from matplotlib.ticker import FuncFormatter
 
-from . import palettes
+from . import formatting, functions, palettes
 
 FPS = 30
 DPI = 100
@@ -102,11 +103,27 @@ def raw_progress(frame: int, animation: dict) -> float:
 
 # ---------------------------------------------------------------- helpers
 
-def _value_text(value: float) -> str:
-    value = float(value)
-    if abs(value - round(value)) < 1e-9:
-        return str(int(round(value)))
-    return f"{value:.1f}"
+def _value_text(value: float, style: dict) -> str:
+    """Format a data value according to the styling settings."""
+
+    return formatting.format_value(value, style)
+
+
+def _font_family(style: dict) -> str:
+    """Concrete font family for matplotlib (``System`` -> matplotlib default)."""
+
+    family = str(style.get("font_family") or "DejaVu Sans").strip()
+    if not family or family.lower() == "system":
+        return "DejaVu Sans"
+    return family
+
+
+def _safe_float(value, default: float) -> float:
+    try:
+        result = float(value)
+    except (TypeError, ValueError):
+        return float(default)
+    return result if math.isfinite(result) else float(default)
 
 
 def _font_size(base, scale: float, minimum: float = 5.0) -> float:
@@ -146,11 +163,14 @@ def _legend(ax, style: dict, handles, labels, ncol: int = 1) -> None:
     ax.legend(**kwargs)
 
 
-def _layout(fig, style: dict, chart_type: str, has_title: bool) -> None:
+def _layout(fig, style: dict, chart_type: str, has_title: bool,
+            has_subtitle: bool = False) -> None:
     legend_position = str(style.get("legend_position", "right"))
     show_legend = bool(style.get("show_legend", True))
     left, right = 0.10, 0.97
     top = 0.86 if has_title else 0.95
+    if has_subtitle:
+        top = max(0.72, top - 0.06)
     bottom = 0.14
     if show_legend:
         if legend_position == "right":
@@ -163,6 +183,11 @@ def _layout(fig, style: dict, chart_type: str, has_title: bool) -> None:
             top -= 0.10
     if chart_type == "barh":
         left = max(left, 0.16)
+    elif chart_type == "function":
+        left = max(left, 0.13)
+        if style.get("x_axis_label") or style.get("y_axis_label"):
+            left = max(left, 0.15)
+            bottom = max(bottom, 0.18)
     fig.subplots_adjust(left=left, right=right, top=top, bottom=bottom)
 
 
@@ -193,17 +218,43 @@ def _new_figure(width: int, height: int, style: dict, transparent: bool | None):
     return fig, canvas, ax
 
 
-def _title(ax, data, style: dict, scale: float, alpha: float = 1.0) -> None:
+def _title(ax, data, style: dict, scale: float, alpha: float = 1.0,
+           has_subtitle: bool = False) -> None:
     title = getattr(data, "title", "") or ""
     if title:
         ax.set_title(
             title,
             fontsize=_font_size(style.get("title_size", 20), scale),
             color=style.get("fg", "#ffffff"),
-            fontfamily=style.get("font_family", "DejaVu Sans"),
-            pad=14,
+            fontfamily=_font_family(style),
+            pad=26 if has_subtitle else 14,
             alpha=alpha,
         )
+
+
+def _subtitle(ax, style: dict, scale: float) -> None:
+    subtitle = str(style.get("subtitle") or "")
+    if not subtitle:
+        return
+    ax.annotate(
+        subtitle,
+        xy=(0.5, 1.0), xycoords="axes fraction", xytext=(0, 6),
+        textcoords="offset points", ha="center", va="bottom",
+        fontsize=_font_size(style.get("label_size", 12), scale, 6.0),
+        color=style.get("muted", "#9ca3af"), fontfamily=_font_family(style),
+    )
+
+
+def _axis_labels(ax, style: dict, scale: float) -> None:
+    family = _font_family(style)
+    size = _font_size(style.get("label_size", 12), scale, 6.0)
+    color = style.get("muted", "#9ca3af")
+    x_label = str(style.get("x_axis_label") or "")
+    y_label = str(style.get("y_axis_label") or "")
+    if x_label:
+        ax.set_xlabel(x_label, fontsize=size, color=color, fontfamily=family)
+    if y_label:
+        ax.set_ylabel(y_label, fontsize=size, color=color, fontfamily=family)
 
 
 # ---------------------------------------------------------------- chart types
@@ -218,7 +269,7 @@ def _draw_bar(ax, data, style, animation, progress, scale) -> None:
     ax.set_xticks(positions)
     ax.set_xticklabels(labels, rotation=0)
     fg = style.get("fg", "#ffffff")
-    _set_tick_fonts(ax, style.get("font_family", "DejaVu Sans"),
+    _set_tick_fonts(ax, _font_family(style),
                     _font_size(style.get("label_size", 12), scale), fg)
     ymax = max(values) * 1.22 if values else 1.0
     ax.set_ylim(0, max(ymax, 1.0))
@@ -227,7 +278,7 @@ def _draw_bar(ax, data, style, animation, progress, scale) -> None:
         alpha = max(0.0, min(1.0, (progress - 0.25) / 0.75))
         ax.bar_label(
             bars,
-            labels=[_value_text(value) for value in values],
+            labels=[_value_text(value, style) for value in values],
             padding=3,
             fontsize=_font_size(style.get("value_size", 11), scale),
             color=fg,
@@ -246,7 +297,7 @@ def _draw_barh(ax, data, style, animation, progress, scale) -> None:
     ax.set_yticks(positions)
     ax.set_yticklabels(labels)
     fg = style.get("fg", "#ffffff")
-    _set_tick_fonts(ax, style.get("font_family", "DejaVu Sans"),
+    _set_tick_fonts(ax, _font_family(style),
                     _font_size(style.get("label_size", 12), scale), fg)
     xmax = max(values) * 1.22 if values else 1.0
     ax.set_xlim(0, max(xmax, 1.0))
@@ -257,7 +308,7 @@ def _draw_barh(ax, data, style, animation, progress, scale) -> None:
         alpha = max(0.0, min(1.0, (progress - 0.25) / 0.75))
         ax.bar_label(
             bars,
-            labels=[_value_text(value) for value in values],
+            labels=[_value_text(value, style) for value in values],
             padding=3,
             fontsize=_font_size(style.get("value_size", 11), scale),
             color=fg,
@@ -278,7 +329,7 @@ def _draw_line(ax, data, style, animation, progress, scale) -> None:
     ax.set_xticks(xs)
     ax.set_xticklabels(labels)
     fg = style.get("fg", "#ffffff")
-    _set_tick_fonts(ax, style.get("font_family", "DejaVu Sans"),
+    _set_tick_fonts(ax, _font_family(style),
                     _font_size(style.get("label_size", 12), scale), fg)
     ax.tick_params(axis="y", colors=style.get("muted", "#9ca3af"))
     if len(values) == 0:
@@ -301,11 +352,150 @@ def _draw_line(ax, data, style, animation, progress, scale) -> None:
     if style.get("show_values", True):
         alpha = max(0.0, min(1.0, (progress - 0.4) / 0.6))
         for x, y, value in zip(xs, ys, values):
-            ax.annotate(_value_text(value), (x, y), textcoords="offset points",
+            ax.annotate(_value_text(value, style), (x, y), textcoords="offset points",
                         xytext=(0, 10), ha="center",
                         fontsize=_font_size(style.get("value_size", 11), scale),
                         color=fg, alpha=alpha)
     _legend(ax, style, [line], [labels[0]] if labels else [])
+
+
+def _tick_formatter(style: dict):
+    decimals = style.get("number_decimals")
+
+    def _format(value, _position):
+        return formatting.format_number(value, decimals)
+
+    return FuncFormatter(_format)
+
+
+def _draw_function_markers(ax, func: dict, style: dict, expression: str,
+                           x_min: float, x_max: float, samples: int,
+                           scale: float) -> None:
+    """Scatter marked points and their faint dash-dotted projection lines."""
+
+    markers = func.get("markers") or []
+    if not markers:
+        return
+    fg = style.get("fg", "#ffffff")
+    family = _font_family(style)
+    size = _font_size(style.get("value_size", 11), scale, 6.0)
+    palette = style.get("palette") or palettes.get_palette("Vivid")
+    point_color = palette[0] if palette else fg
+    y_low = float(ax.get_ylim()[0])
+    guide_lines = bool(func.get("guide_lines", True))
+    show_labels = bool(func.get("show_point_labels", True))
+    for index, marker in enumerate(list(markers)[:functions.MAX_MARKERS]):
+        try:
+            x_value = float(marker)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(x_value):
+            continue
+        try:
+            y_value = functions.evaluate_point(expression, x_value)
+        except Exception:
+            continue
+        if y_value is None:
+            continue
+        if guide_lines:
+            # barely visible dash-dotted guides from the point down to the
+            # x axis and across to the y axis
+            ax.plot([x_value, x_value], [y_value, y_low], linestyle="-.",
+                    linewidth=0.8, color=fg, alpha=0.18, zorder=2)
+            ax.plot([x_min, x_value], [y_value, y_value], linestyle="-.",
+                    linewidth=0.8, color=fg, alpha=0.18, zorder=2)
+        ax.scatter([x_value], [y_value], s=max(30.0, 90.0 * scale), color=fg,
+                   edgecolors=point_color, linewidths=1.6, zorder=5)
+        if show_labels:
+            ax.annotate("ABCDEFGHIJKL"[index % 12], (x_value, y_value),
+                        textcoords="offset points", xytext=(7, 7),
+                        fontsize=size, color=fg, fontfamily=family,
+                        fontweight="bold", zorder=6)
+
+
+def _draw_function(ax, data, style, animation, func: dict, progress: float,
+                   scale: float) -> None:
+    """Draw one or more y=f(x) curves with optional markers and area fill."""
+
+    fg = style.get("fg", "#ffffff")
+    muted = style.get("muted", "#9ca3af")
+    family = _font_family(style)
+    value_size = _font_size(style.get("value_size", 11), scale, 6.0)
+    expressions = [str(expression).strip()
+                   for expression in (func.get("expressions") or [])]
+    expressions = [expression for expression in expressions
+                   if expression][:functions.MAX_EXPRESSIONS]
+    if not expressions:
+        ax.set_axis_off()
+        ax.text(0.5, 0.5, "No expression", transform=ax.transAxes,
+                ha="center", va="center", color=muted, fontfamily=family,
+                fontsize=_font_size(style.get("title_size", 20), scale, 8.0))
+        return
+    x_min = _safe_float(func.get("x_min"), -2.0 * math.pi)
+    x_max = _safe_float(func.get("x_max"), 2.0 * math.pi)
+    if x_max <= x_min:
+        x_min, x_max = -2.0 * math.pi, 2.0 * math.pi
+    samples = int(_safe_float(func.get("samples"), 400.0))
+    samples = max(functions.MIN_SAMPLES, min(functions.MAX_SAMPLES, samples))
+    palette = style.get("palette") or palettes.get_palette("Vivid")
+    overrides = style.get("colors") or []
+    area_fill = bool(func.get("area_fill", False))
+    visible_x = x_min + (x_max - x_min) * max(0.0, min(1.0, progress))
+
+    def _series_color(index: int) -> str:
+        if index < len(overrides) and overrides[index]:
+            return str(overrides[index])
+        return palette[index % len(palette)]
+
+    handles, labels, finite = [], [], []
+    for index, expression in enumerate(expressions):
+        try:
+            xs, ys = functions.evaluate_series(expression, x_min, x_max, samples)
+        except Exception:
+            continue
+        if not xs:
+            continue
+        color = _series_color(index)
+        x_values = np.asarray(xs, dtype=float)
+        y_values = np.asarray(
+            [np.nan if value is None else value for value in ys], dtype=float)
+        revealed = np.where(x_values <= visible_x + 1e-12, y_values, np.nan)
+        line, = ax.plot(x_values, revealed, color=color, linewidth=2.6,
+                        zorder=3, label=expression)
+        if area_fill:
+            ax.fill_between(x_values, revealed, 0.0, color=color, alpha=0.15,
+                            zorder=2)
+        handles.append(line)
+        labels.append(expression)
+        finite.extend(value for value in y_values if np.isfinite(value))
+    if not handles:
+        ax.set_axis_off()
+        ax.text(0.5, 0.5, "No valid expression", transform=ax.transAxes,
+                ha="center", va="center", color=muted, fontfamily=family,
+                fontsize=_font_size(style.get("title_size", 20), scale, 8.0))
+        return
+
+    ax.set_xlim(x_min, x_max)
+    finite = finite or [0.0, 1.0]
+    low, high = min(finite), max(finite)
+    if math.isclose(low, high):
+        low -= 1.0
+        high += 1.0
+    padding = (high - low) * 0.12
+    ax.set_ylim(low - padding, high + padding)
+    if low - padding < 0.0 < high + padding:
+        ax.axhline(0.0, color=style.get("grid", "#374151"), linewidth=0.8,
+                   alpha=0.45, zorder=1)
+    ax.xaxis.set_major_formatter(_tick_formatter(style))
+    ax.yaxis.set_major_formatter(_tick_formatter(style))
+    _set_tick_fonts(ax, family,
+                    _font_size(style.get("label_size", 12), scale), fg)
+    ax.tick_params(axis="y", colors=muted)
+
+    if bool(func.get("markers_enabled", True)):
+        _draw_function_markers(ax, func, style, expressions[0], x_min, x_max,
+                               samples, scale)
+    _legend(ax, style, handles, labels, ncol=min(3, max(1, len(labels))))
 
 
 def _pie_geometry(animation: dict, progress: float):
@@ -358,7 +548,7 @@ def _draw_pie(ax, data, style, animation, progress, scale, donut: bool) -> None:
             span = 360.0 * (value / total) * (1.0 if progress >= 1.0 else progress)
             mid = math.radians(angle + (-span / 2.0 if delta < 0 else span / 2.0))
             radius = 0.62 if donut else 0.70
-            ax.text(radius * math.cos(mid), radius * math.sin(mid), _value_text(value),
+            ax.text(radius * math.cos(mid), radius * math.sin(mid), _value_text(value, style),
                     ha="center", va="center",
                     fontsize=_font_size(style.get("value_size", 11), scale),
                     color=fg, alpha=alpha)
@@ -375,6 +565,7 @@ def render_frame_rgba(spec: dict, data, frame: int, width: int, height: int,
 
     styling = dict(spec.get("styling") or {})
     animation = dict(spec.get("animation") or {})
+    func = dict(spec.get("function") or {})
     style = palettes.resolve_style(styling)
     chart_type = str(animation.get("chart_type", "bar"))
     progress = frame_progress(int(frame), animation)
@@ -384,20 +575,27 @@ def render_frame_rgba(spec: dict, data, frame: int, width: int, height: int,
         fig, canvas, ax = _new_figure(width, height, style, transparent)
         try:
             has_title = bool(getattr(data, "title", ""))
-            if chart_type == "barh":
-                _layout(fig, style, chart_type, has_title)
+            has_subtitle = bool(style.get("subtitle"))
+            if chart_type == "function":
+                _layout(fig, style, chart_type, has_title, has_subtitle)
+                _draw_function(ax, data, style, animation, func, progress, scale)
+            elif chart_type == "barh":
+                _layout(fig, style, chart_type, has_title, has_subtitle)
                 _draw_barh(ax, data, style, animation, progress, scale)
             elif chart_type == "line":
-                _layout(fig, style, chart_type, has_title)
+                _layout(fig, style, chart_type, has_title, has_subtitle)
                 _draw_line(ax, data, style, animation, progress, scale)
             elif chart_type in ("pie", "donut"):
-                _layout(fig, style, chart_type, has_title)
+                _layout(fig, style, chart_type, has_title, has_subtitle)
                 _draw_pie(ax, data, style, animation, progress, scale,
                           donut=(chart_type == "donut"))
             else:
-                _layout(fig, style, chart_type, has_title)
+                _layout(fig, style, chart_type, has_title, has_subtitle)
                 _draw_bar(ax, data, style, animation, progress, scale)
-            _title(ax, data, style, scale)
+            _title(ax, data, style, scale, has_subtitle=has_subtitle)
+            _subtitle(ax, style, scale)
+            if chart_type not in ("pie", "donut"):
+                _axis_labels(ax, style, scale)
             canvas.draw()
             rgba = np.asarray(canvas.buffer_rgba()).copy()
         finally:

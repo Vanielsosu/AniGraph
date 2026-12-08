@@ -225,8 +225,8 @@ def check_notebook(r: Runner) -> object:
     window = r.window
     assert window is not None
     notebook = window.notebook
-    assert notebook.get_n_pages() == 4, notebook.get_n_pages()
-    for index, expected in enumerate(("Styling", "Animation", "Data", "Export")):
+    assert notebook.get_n_pages() == 5, notebook.get_n_pages()
+    for index, expected in enumerate(("Styling", "Animation", "Data", "Export", "Function")):
         page = notebook.get_nth_page(index)
         assert page is not None
         label = notebook.get_tab_label(page)
@@ -308,7 +308,7 @@ def check_playback(r: Runner) -> object:
 def check_panel_switching(r: Runner) -> object:
     window = r.window
     assert window is not None
-    for index in range(4):
+    for index in range(5):
         window.notebook.set_current_page(index)
         assert window.notebook.get_current_page() == index
         page = window.notebook.get_nth_page(index)
@@ -532,6 +532,164 @@ def check_settings_persisted(r: Runner) -> object:
     return True
 
 
+
+
+def check_function_page(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    index = list(config.CHART_TYPES).index("function")
+    window.chart_type_dropdown.set_selected(index)
+    assert window.settings["animation"]["chart_type"] == "function"
+    r.scratch["gen_before_function"] = window._preview_generation
+    assert window.function_box.get_sensitive() is True
+    assert window.function_hint.get_visible() is False
+    assert window.marker_pick_button.get_sensitive() is True
+    assert window.function_expression_entries[0].get_text() == "sin(x)"
+    assert window.data_items_container.get_visible() is False
+    assert window.data_mode_hint.get_visible() is True
+    assert window.notebook.get_n_pages() == 5
+    return True
+
+
+def check_function_preview(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    if window._preview_generation <= r.scratch.get("gen_before_function", 0):
+        return "wait"
+    if window.picture.get_paintable() is None:
+        return "wait"
+    return True
+
+
+def check_function_markers(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    window.marker_entry.set_text("1.0, 2.5")
+    window.marker_entry.emit("activate")
+    markers = window.settings["function"]["markers"]
+    assert markers == [1.0, 2.5], markers
+    assert window.markers_box.get_first_child() is not None
+    window._on_remove_marker(None, 0)
+    assert window.settings["function"]["markers"] == [2.5], window.settings["function"]["markers"]
+    window._add_function_marker(0.5)
+    assert sorted(window.settings["function"]["markers"]) == [0.5, 2.5]
+    return True
+
+
+def check_function_validation(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    entries = window.function_expression_entries
+    saved = [entry.get_text() for entry in entries]
+    for entry in entries:
+        entry.set_text("")
+    assert window.settings["function"]["expressions"] == []
+    assert window._validation_issues()[0] is False
+    for entry, text in zip(entries, saved):
+        entry.set_text(text)
+    assert window.settings["function"]["expressions"] == ["sin(x)"]
+    assert window._validation_issues()[0] is True
+    return True
+
+
+def check_annotations(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    window.subtitle_entry.set_text("Quarterly report")
+    window.x_axis_entry.set_text("Month")
+    window.y_axis_entry.set_text("Revenue")
+    window.prefix_entry.set_text("$")
+    window.suffix_entry.set_text("k")
+    window.decimals_dropdown.set_selected(3)
+    styling = window.settings["styling"]
+    assert styling["subtitle"] == "Quarterly report", styling["subtitle"]
+    assert styling["x_axis_label"] == "Month"
+    assert styling["y_axis_label"] == "Revenue"
+    assert styling["number_prefix"] == "$"
+    assert styling["number_suffix"] == "k"
+    assert styling["number_decimals"] == 2, styling["number_decimals"]
+    return True
+
+
+def check_project_roundtrip(r: Runner) -> object:
+    from animated_charts import project
+    window = r.window
+    assert window is not None
+    path = STATE["out"] / "roundtrip.chartproj"
+    saved_title = window.settings["data"]["title"]
+    window.settings["data"]["title"] = "Project title"
+    project.save_project(path, window.settings)
+    assert path.exists()
+    window.settings["data"]["title"] = "changed"
+    window._load_project_path(path)
+    assert window.settings["data"]["title"] == "Project title", window.settings["data"]["title"]
+    assert str(path) in project.recent_paths()
+    window.settings["data"]["title"] = saved_title
+    window._save_now()
+    return True
+
+
+def check_drag_drop_csv(r: Runner) -> object:
+    from gi.repository import Gio
+    window = r.window
+    assert window is not None
+    assert window._drop_target_installed is True
+    csv_path = STATE["out"] / "drop.csv"
+    csv_path.write_text("label,value\nAlpha,10\nBeta,20\n", encoding="utf-8")
+    gfile = Gio.File.new_for_path(str(csv_path))
+    assert window._on_drop_file(None, gfile, 0, 0) is True
+    assert [item["label"] for item in window.settings["data"]["items"]] == ["Alpha", "Beta"]
+    assert window.settings["animation"]["chart_type"] == "bar"
+    assert window.data_items_container.get_visible() is True
+    return True
+
+
+def check_batch_export_ui(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    assert window._batch_path(Path("/tmp/chart.mp4"), "720p") == Path("/tmp/chart_720p.mp4")
+    assert window._batch_path(Path("/tmp/frames"), "1080p") == Path("/tmp/frames_1080p")
+    window.batch_switch.set_active(True)
+    assert window.settings["export"]["batch_resolutions"] is True
+    assert window.batch_box.get_sensitive() is True
+    assert window._selected_batch_sizes(), "no batch resolutions selected"
+    window.batch_switch.set_active(False)
+    assert window.batch_box.get_sensitive() is False
+    return True
+
+
+def check_current_frame_export(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    path = STATE["out"] / "current_frame.png"
+    if path.exists():
+        path.unlink()
+    r.scratch["frame_export_path"] = path
+    window._render_current_frame_to(path)
+    return True
+
+
+def check_current_frame_ready(r: Runner) -> object:
+    path = r.scratch.get("frame_export_path")
+    if not path or not path.exists():
+        return "wait"
+    payload = path.read_bytes()
+    assert payload.startswith(b"\x89PNG\r\n\x1a\n"), payload[:8]
+    assert len(payload) > 1000, len(payload)
+    return True
+
+
+def check_system_theme(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    previous = window.settings["styling"]["theme"]
+    window.settings["styling"]["theme"] = "system"
+    assert window._spec()["styling"]["theme"] in ("light", "dark")
+    assert window._system_dark() in (True, False)
+    window.settings["styling"]["theme"] = previous
+    return True
+
+
 def main() -> int:
     runner = Runner([
         ("app-starts", check_start),
@@ -558,6 +716,17 @@ def main() -> int:
         ("recent-presets-store", check_recent_store),
         ("language-ru", check_language_ru),
         ("language-en", check_language_en),
+        ("function-page", check_function_page),
+        ("function-preview", check_function_preview),
+        ("function-markers", check_function_markers),
+        ("function-validation", check_function_validation),
+        ("axes-annotations", check_annotations),
+        ("project-roundtrip", check_project_roundtrip),
+        ("drag-drop-csv", check_drag_drop_csv),
+        ("batch-export-ui", check_batch_export_ui),
+        ("current-frame-export", check_current_frame_export),
+        ("current-frame-ready", check_current_frame_ready),
+        ("system-theme", check_system_theme),
         ("export-ui-start", check_export_start),
         ("export-ui-finished", check_export_finished),
         ("settings-persisted", check_settings_persisted),

@@ -1,12 +1,14 @@
 # Animated Charts
 
 A GTK4 desktop app for building animated charts with **matplotlib** and encoding
-them with **ffmpeg** — bar, horizontal bar, line, pie and donut charts with
-styling, validated data, presets and one-click export.
+them with **ffmpeg** — bar, horizontal bar, line, pie, donut and function graphs
+with styling, validated data, presets, projects, batch export and one-click
+export to video, GIF or images.
 
 ![format](https://img.shields.io/badge/UI-GTK4%20%2B%20libadwaita-blue)
 ![renderer](https://img.shields.io/badge/renderer-matplotlib-11557c)
 ![encoder](https://img.shields.io/badge/encoder-ffmpeg-2f8d46)
+![version](https://img.shields.io/badge/version-2.0.0-informational)
 
 ## Features
 
@@ -20,6 +22,18 @@ styling, validated data, presets and one-click export.
   show legend with four legend positions, light/dark theme.
 - **Animation panel** — chart type, six easings, animation duration, hold time,
   loop, pie/donut rotation direction, initial start angle and explode-on-finish.
+- **Function graphs** — up to three `f(x)` expressions (`np` names available),
+  custom x-range and sample count, optional area fill, dashed axis guide lines
+  for marked points and values shown next to every point. Mark points by typing
+  x-values or by clicking the live preview.
+- **Axes & annotations** — optional subtitle, custom x/y axis labels and number
+  formatting (decimals, prefix, suffix).
+- **Data editor** — add/remove rows inline, drag & drop CSV/JSON/`.chartproj`
+  files onto the window, and clear the sample data in one click.
+- **Projects** — save/open `.chartproj` project files with a recent-projects
+  menu in the header bar.
+- **Export extras** — export the current frame as PNG or batch-export the same
+  animation at several resolutions in one go.
 - **Data panel** — CSV/JSON import, item count and pie-sum validation with
   inline hints, a *Ready / Fix N issues* summary, and export disabled while the
   data is invalid.
@@ -35,6 +49,8 @@ styling, validated data, presets and one-click export.
   button; export stays disabled when ffmpeg is missing.
 - **i18n** — gettext catalogs for English and Russian with a Language dropdown
   in the header bar.
+- **System theme** — follow the desktop light/dark preference automatically.
+- **Headless CLI** — render a project to video/PNG without a display, see below.
 - **Persistent settings** in `~/.config/animated_charts/` (respects
   `XDG_CONFIG_HOME`), saved atomically and debounced while editing.
 - The window stays usable at the 700×900 minimum size (default 1180×1000).
@@ -87,7 +103,15 @@ xvfb-run -a -s "-screen 0 1400x1200x24" ./run.sh
    a short debounce.
 3. **Export** — choose format, resolution and output path, then *Export*.
    Progress is shown per stage with an ETA and can be cancelled at any time.
-4. **Presets** — save the current data/style/animation as JSON; recent presets
+4. **Function** — for the *Function graph* chart type, enter up to three
+   expressions, adjust the x-range and samples, toggle the area fill, and mark
+   points by typing comma-separated x-values or by clicking the preview. Marked
+   points get faint dash-dotted guide lines to the axes unless disabled.
+5. **Projects** — save the whole scene as `.chartproj`; recent projects are one
+   click away in the header bar menu. Files can also be dropped onto the window.
+6. **Export** — besides videos, export the current frame as PNG or tick
+   *batch export* to render several resolutions in sequence.
+7. **Presets** — save the current data/style/animation as JSON; recent presets
    are one click away in the header bar menu.
 
 ### Data validation rules
@@ -97,6 +121,9 @@ xvfb-run -a -s "-screen 0 1400x1200x24" ./run.sh
 - pie/donut charts: all values positive and the sum must be 100 ± 1
 - pie/donut: more than 12 slices is a warning
 - colors must be `#rgb` / `#rrggbb`
+- function graphs: 1–3 expressions, `x_max > x_min`, 20–4000 samples,
+  at most 12 marked points; expression errors and non-finite values are reported
+  inline before export is enabled
 
 ### Configuration
 
@@ -110,20 +137,24 @@ the status bar.
 
 ```bash
 source ../animated-charts-venv/bin/activate
-python -m pytest -q                                   # 142 unit/integration tests
+python -m pytest -q                                   # 258 unit/integration tests
 xvfb-run -a -s "-screen 0 1400x1200x24" \
-    python tests/smoke_gui.py                         # 27 end-to-end GUI checks
+    python tests/smoke_gui.py                         # 38 end-to-end GUI checks
 ```
 
 - `tests/test_palettes.py`, `test_data.py`, `test_ffmpeg_progress.py`,
-  `test_presets.py`, `test_i18n.py` — pure-module unit tests.
+  `test_presets.py`, `test_i18n.py`, `test_functions.py`,
+  `test_formatting.py`, `test_project.py`, `test_cli.py` — pure-module and CLI
+  unit tests.
 - `tests/test_renderer.py` — matplotlib frame rendering (shapes, palettes,
   transparency, animation progress).
 - `tests/test_exporter.py` — real ffmpeg exports (MP4/WebM/GIF/APNG/PNG
   sequence) verified with `ffprobe`, plus cancellation and failure paths.
 - `tests/smoke_gui.py` — builds the real window under Xvfb and walks through
-  preview, scrubbing, playback, all four panels, validation errors, presets,
-  RU↔EN switching, a GIF export through the UI and settings persistence.
+  preview, scrubbing, playback, all five panels, function markers, validation
+  errors, presets, projects, drag & drop, batch and current-frame export,
+  RU↔EN switching, system theme, a GIF export through the UI and settings
+  persistence.
 
 ## Project layout
 
@@ -132,6 +163,8 @@ animated-charts/
 ├── run.sh                     # launcher (auto-builds the RU catalog)
 ├── requirements.txt
 ├── SPEC.md                    # architecture, module contracts, acceptance
+├── SPEC_V2.md                 # v2 contracts: functions, formatting, projects, CLI
+├── packaging/                 # AppImage builder, desktop entry and icon
 ├── animated_charts/
 │   ├── app.py                 # Gtk.Application, window, panels, wiring
 │   ├── config.py              # defaults + atomic settings persistence
@@ -141,11 +174,53 @@ animated-charts/
 │   ├── ffmpeg_progress.py     # -progress parser + ETA math
 │   ├── exporter.py            # frame pipeline + ffmpeg encoding jobs
 │   ├── presets.py             # preset JSON save/load, recent list
+│   ├── functions.py           # f(x) expressions, markers, x-range validation
+│   ├── formatting.py          # number formatting (decimals, prefix, suffix)
+│   ├── project.py             # .chartproj save/load and recent projects
+│   ├── cli.py                 # headless renderer (no GTK import)
 │   └── i18n.py                # gettext setup, late-binding `_`
 ├── locale/ru/LC_MESSAGES/     # Russian gettext catalog (.po source)
 ├── scripts/build_locale.py    # msgfmt wrapper with pure-Python fallback
 └── tests/                     # unit, integration and GUI smoke tests
 ```
+
+## Headless CLI
+
+```bash
+python -m animated_charts.cli --render scene.chartproj --out video.mp4
+python -m animated_charts.cli --render scene.chartproj --frame 12 --png frame.png
+python -m animated_charts.cli --render scene.chartproj --out frames/ --format png_sequence
+python -m animated_charts.cli --version
+```
+
+The CLI never imports GTK, so it works on servers and in CI.  Use
+`python -m animated_charts --check` to verify the runtime dependencies
+(GTK, matplotlib, numpy, ffmpeg) and `--smoke` to open and close the GUI
+window automatically.
+
+## AppImages
+
+Prebuilt AppImages are produced by `packaging/build_appimage.py`:
+
+| Artifact | Contents |
+|---|---|
+| `AnimatedCharts-<version>-x86_64-light.AppImage` | app code; uses system Python 3 + GTK4/libadwaita + matplotlib |
+| `AnimatedCharts-<version>-x86_64-full.AppImage` | Python, GTK4/libadwaita, matplotlib, fonts, icons, static ffmpeg |
+| `AnimatedCharts-<version>-aarch64-light.AppImage` | same as x86_64 light, for arm64 |
+| `AnimatedCharts-<version>-aarch64-full.AppImage` | same as x86_64 full, for arm64 |
+
+Build everything with:
+
+```bash
+python3 packaging/build_appimage.py            # both arches, both modes
+python3 packaging/build_appimage.py --arch x86_64 --mode full
+```
+
+The builder downloads an AppImage runtime, static ffmpeg and (for full builds)
+resolves the Arch Linux package closure, then verifies the native images with
+`--check` and an Xvfb `--smoke` run.  Artifacts land in `dist/`.  The light
+builds need GTK4, PyGObject and matplotlib on the target system; the full builds
+only need glibc and a working display server.
 
 ## How the animation pipeline works
 

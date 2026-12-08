@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import re
 
+from . import formatting
+
 # ---------------------------------------------------------------- palettes
 
 PALETTES: dict[str, list[str]] = {
@@ -160,6 +162,8 @@ def resolve_style(styling: dict) -> dict:
 
     styling = styling or {}
     theme_name = str(styling.get("theme", DEFAULT_THEME))
+    # "system" is resolved by the app; the renderer falls back to the dark
+    # theme so the module stays usable without GTK.
     if theme_name not in THEMES:
         theme_name = DEFAULT_THEME
     theme = THEMES[theme_name]
@@ -204,6 +208,13 @@ def resolve_style(styling: dict) -> dict:
         "legend_position": legend_position,
         "theme": theme_name,
         "colors": colors,
+        "subtitle": str(styling.get("subtitle") or ""),
+        "x_axis_label": str(styling.get("x_axis_label") or ""),
+        "y_axis_label": str(styling.get("y_axis_label") or ""),
+        "number_decimals": formatting.resolve_decimals(
+            styling.get("number_decimals")),
+        "number_prefix": str(styling.get("number_prefix") or ""),
+        "number_suffix": str(styling.get("number_suffix") or ""),
     }
 
 

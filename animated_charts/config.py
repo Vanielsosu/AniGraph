@@ -22,13 +22,14 @@ SETTINGS_FILE = "settings.json"
 
 # ---------------------------------------------------------------- option lists
 
-CHART_TYPES = ("bar", "barh", "line", "pie", "donut")
+CHART_TYPES = ("bar", "barh", "line", "pie", "donut", "function")
 CHART_TYPE_LABELS = {
     "bar": "Bar chart",
     "barh": "Horizontal bars",
     "line": "Line chart",
     "pie": "Pie chart",
     "donut": "Donut chart",
+    "function": "Function graph",
 }
 
 EASINGS = ("linear", "ease_in", "ease_out", "ease_in_out", "cubic", "bounce")
@@ -52,12 +53,13 @@ LEGEND_POSITION_LABELS = {
 PIE_DIRECTIONS = ("cw", "ccw")
 PIE_DIRECTION_LABELS = {"cw": "Clockwise", "ccw": "Counter-clockwise"}
 
-THEMES = ("light", "dark")
-THEME_LABELS = {"light": "Light", "dark": "Dark"}
+THEMES = ("system", "light", "dark")
+THEME_LABELS = {"system": "System", "light": "Light", "dark": "Dark"}
 
 LANGUAGES = {"en": "English", "ru": "Русский"}
 
 FONT_FAMILIES = (
+    "System",
     "Adwaita Sans",
     "DejaVu Sans",
     "FreeSans",
@@ -93,14 +95,20 @@ DEFAULT_STYLING: dict = {
     "colors": {},  # per-item overrides, {"0": "#e63946"}
     "background_transparent": False,
     "background": "#101828",
-    "font_family": "DejaVu Sans",
+    "font_family": "System",
     "title_size": 20,
     "label_size": 12,
     "value_size": 11,
     "show_values": True,
     "show_legend": True,
     "legend_position": "right",
-    "theme": "dark",
+    "theme": "system",
+    "subtitle": "",
+    "x_axis_label": "",
+    "y_axis_label": "",
+    "number_decimals": None,  # None = compact (``%g``), otherwise 0..4
+    "number_prefix": "",
+    "number_suffix": "",
 }
 
 DEFAULT_ANIMATION: dict = {
@@ -112,6 +120,18 @@ DEFAULT_ANIMATION: dict = {
     "pie_direction": "cw",
     "start_angle": 90.0,
     "explode": True,
+}
+
+DEFAULT_FUNCTION: dict = {
+    "expressions": ["sin(x)"],
+    "x_min": -6.283185307179586,
+    "x_max": 6.283185307179586,
+    "samples": 400,
+    "area_fill": False,
+    "markers_enabled": True,
+    "markers": [],  # x values where points are marked, max 12
+    "guide_lines": True,  # faint dash-dotted lines from points to the axes
+    "show_point_labels": True,  # A, B, C ... next to marked points
 }
 
 DEFAULT_DATA: dict = {
@@ -133,6 +153,7 @@ DEFAULT_EXPORT: dict = {
     "transparent": False,
     "output_dir": str(Path.home() / "Videos"),
     "open_folder": True,
+    "batch_resolutions": False,
 }
 
 DEFAULT_SETTINGS: dict = {
@@ -141,7 +162,9 @@ DEFAULT_SETTINGS: dict = {
     "animation": DEFAULT_ANIMATION,
     "data": DEFAULT_DATA,
     "export": DEFAULT_EXPORT,
+    "function": DEFAULT_FUNCTION,
     "recent_presets": [],
+    "recent_projects": [],
     "window_width": 1180,
     "window_height": 1000,
 }
