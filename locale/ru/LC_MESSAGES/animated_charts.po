@@ -1,0 +1,426 @@
+# Russian translation for Animated Charts.
+# Msgids cover every _("...") string used by animated_charts/app.py plus the
+# option labels from animated_charts/config.py.
+msgid ""
+msgstr ""
+"Project-Id-Version: animated-charts\n"
+"Report-Msgid-Bugs-To: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8-bit\n"
+"Language: ru\n"
+
+msgid "Add at least one item to see a preview"
+msgstr "Добавьте хотя бы один элемент, чтобы увидеть превью"
+
+msgid "Add item"
+msgstr "Добавить элемент"
+
+msgid "Animated Charts"
+msgstr "Анимированные графики"
+
+msgid "Animation"
+msgstr "Анимация"
+
+msgid "Animation duration (s)"
+msgstr "Длительность анимации (с)"
+
+msgid "Background color"
+msgstr "Цвет фона"
+
+msgid "Bar chart"
+msgstr "Столбчатая диаграмма"
+
+msgid "Bottom"
+msgstr "Снизу"
+
+msgid "Bounce"
+msgstr "Отскок"
+
+msgid "Cancel"
+msgstr "Отмена"
+
+msgid "Cancelling export…"
+msgstr "Отмена экспорта…"
+
+msgid "Chart"
+msgstr "График"
+
+msgid "Chart theme"
+msgstr "Тема графика"
+
+msgid "Chart title"
+msgstr "Заголовок графика"
+
+msgid "Chart type"
+msgstr "Тип графика"
+
+msgid "Choose output file"
+msgstr "Выберите выходной файл"
+
+msgid "Choose…"
+msgstr "Выбрать…"
+
+msgid "Clockwise"
+msgstr "По часовой стрелке"
+
+msgid "Colors"
+msgstr "Цвета"
+
+msgid "Counter-clockwise"
+msgstr "Против часовой стрелки"
+
+msgid "Could not load preset: %s"
+msgstr "Не удалось загрузить пресет: %s"
+
+msgid "Could not save preset: %s"
+msgstr "Не удалось сохранить пресет: %s"
+
+msgid "Cubic"
+msgstr "Кубическая"
+
+msgid "Custom"
+msgstr "Пользовательский"
+
+msgid "CSV and JSON files"
+msgstr "Файлы CSV и JSON"
+
+msgid "Dark"
+msgstr "Тёмная"
+
+msgid "Data"
+msgstr "Данные"
+
+msgid "Destination"
+msgstr "Папка назначения"
+
+msgid "Donut chart"
+msgstr "Кольцевая диаграмма"
+
+msgid "Ease in"
+msgstr "Плавный вход"
+
+msgid "Ease in-out"
+msgstr "Плавный вход-выход"
+
+msgid "Ease out"
+msgstr "Плавный выход"
+
+msgid "Easing"
+msgstr "Плавность"
+
+msgid "Explode on finish"
+msgstr "Разлёт при завершении"
+
+msgid "Export"
+msgstr "Экспорт"
+
+msgid "Export animation"
+msgstr "Экспорт анимации"
+
+msgid "Export complete"
+msgstr "Экспорт завершён"
+
+msgid "Export failed"
+msgstr "Экспорт не удался"
+
+msgid "Export started: %s"
+msgstr "Экспорт начат: %s"
+
+msgid "FPS"
+msgstr "Кадры в секунду"
+
+msgid "Fix the data issues before exporting"
+msgstr "Исправьте ошибки в данных перед экспортом"
+
+msgid "Font family"
+msgstr "Шрифт"
+
+msgid "Format"
+msgstr "Формат"
+
+msgid "Hold time (s)"
+msgstr "Время удержания (с)"
+
+msgid "Horizontal bars"
+msgstr "Горизонтальные столбцы"
+
+msgid "Import CSV / JSON…"
+msgstr "Импорт CSV / JSON…"
+
+msgid "Import chart data"
+msgstr "Импорт данных графика"
+
+msgid "Import failed: %s"
+msgstr "Импорт не удался: %s"
+
+msgid "Imported %d items from %s"
+msgstr "Импортировано %d элементов из %s"
+
+msgid "Item %d"
+msgstr "Элемент %d"
+
+msgid "Label"
+msgstr "Метка"
+
+msgid "Label size"
+msgstr "Размер меток"
+
+msgid "Language"
+msgstr "Язык"
+
+msgid "Layout"
+msgstr "Компоновка"
+
+msgid "Left"
+msgstr "Слева"
+
+msgid "Legend position"
+msgstr "Положение легенды"
+
+msgid "Light"
+msgstr "Светлая"
+
+msgid "Line chart"
+msgstr "Линейный график"
+
+msgid "Linear"
+msgstr "Линейная"
+
+msgid "Load preset"
+msgstr "Загрузить пресет"
+
+msgid "Load preset…"
+msgstr "Загрузить пресет…"
+
+msgid "Loop playback"
+msgstr "Циклическое воспроизведение"
+
+msgid "MP4 video (.mp4)"
+msgstr "Видео MP4 (.mp4)"
+
+msgid "No items yet"
+msgstr "Пока нет элементов"
+
+msgid "No recent presets"
+msgstr "Нет недавних пресетов"
+
+msgid "Open folder after export"
+msgstr "Открыть папку после экспорта"
+
+msgid "Output format"
+msgstr "Формат вывода"
+
+msgid "Overwrite"
+msgstr "Перезаписать"
+
+msgid "Overwrite existing output?"
+msgstr "Перезаписать существующий файл?"
+
+msgid "Palette"
+msgstr "Палитра"
+
+msgid "Pie chart"
+msgstr "Круговая диаграмма"
+
+msgid "Pie options"
+msgstr "Параметры круговой диаграммы"
+
+msgid "Play / pause"
+msgstr "Воспроизведение / пауза"
+
+msgid "PNG sequence (folder)"
+msgstr "Последовательность PNG (папка)"
+
+msgid "Preset files"
+msgstr "Файлы пресетов"
+
+msgid "Preset loaded: %s"
+msgstr "Пресет загружен: %s"
+
+msgid "Preset saved: %s"
+msgstr "Пресет сохранён: %s"
+
+msgid "Presets"
+msgstr "Пресеты"
+
+msgid "Preview error: %s"
+msgstr "Ошибка предпросмотра: %s"
+
+msgid "Re-check"
+msgstr "Проверить снова"
+
+msgid "Recent"
+msgstr "Недавние"
+
+msgid "Remove from recent"
+msgstr "Убрать из недавних"
+
+msgid "Remove item"
+msgstr "Удалить элемент"
+
+msgid "Reset to defaults"
+msgstr "Сбросить настройки"
+
+msgid "Resolution"
+msgstr "Разрешение"
+
+msgid "Right"
+msgstr "Справа"
+
+msgid "Rotation direction"
+msgstr "Направление вращения"
+
+msgid "Save preset"
+msgstr "Сохранить пресет"
+
+msgid "Save preset…"
+msgstr "Сохранить пресет…"
+
+msgid "Scrub animation frames"
+msgstr "Промотка кадров анимации"
+
+msgid "Settings not saved: %s"
+msgstr "Настройки не сохранены: %s"
+
+msgid "Settings reset to defaults"
+msgstr "Настройки сброшены к значениям по умолчанию"
+
+msgid "Show legend"
+msgstr "Показывать легенду"
+
+msgid "Show values"
+msgstr "Показывать значения"
+
+msgid "Size (px)"
+msgstr "Размер (px)"
+
+msgid "Start angle (deg)"
+msgstr "Начальный угол (град.)"
+
+msgid "Starting export…"
+msgstr "Запуск экспорта…"
+
+msgid "Styling"
+msgstr "Оформление"
+
+msgid "Timing"
+msgstr "Тайминг"
+
+msgid "Title size"
+msgstr "Размер заголовка"
+
+msgid "Top"
+msgstr "Сверху"
+
+msgid "Transparent background"
+msgstr "Прозрачный фон"
+
+msgid "Typography"
+msgstr "Типографика"
+
+msgid "Use palette color"
+msgstr "Использовать цвет палитры"
+
+msgid "Value size"
+msgstr "Размер значений"
+
+msgid "WebM video (.webm)"
+msgstr "Видео WebM (.webm)"
+
+msgid "Animated GIF (.gif)"
+msgstr "Анимированный GIF (.gif)"
+
+msgid "Animated PNG (.png)"
+msgstr "Анимированный PNG (.png)"
+
+msgid "ffmpeg found: %s"
+msgstr "ffmpeg найден: %s"
+
+msgid "ffmpeg is available"
+msgstr "ffmpeg доступен"
+
+msgid "ffmpeg is not available"
+msgstr "ffmpeg недоступен"
+
+msgid "ffmpeg was not found in PATH"
+msgstr "ffmpeg не найден в PATH"
+
+msgid "ffmpeg was not found. Export is disabled until it is installed."
+msgstr "ffmpeg не найден. Экспорт отключён, пока он не установлен."
+
+msgid "The chart has no data."
+msgstr "На графике нет данных."
+
+msgid "Add at least one item or import a CSV/JSON file."
+msgstr "Добавьте хотя бы один элемент или импортируйте файл CSV/JSON."
+
+msgid "The chart has %(count)d items; more than 50 may render slowly."
+msgstr "Элементов: %(count)d; больше 50 может замедлить отрисовку."
+
+msgid "Consider grouping or trimming the dataset."
+msgstr "Сгруппируйте или сократите набор данных."
+
+msgid "Item %(index)d has an empty label."
+msgstr "Элемент %(index)d: пустая подпись."
+
+msgid "Give every item a non-empty label."
+msgstr "Укажите непустую подпись для каждого элемента."
+
+msgid "Item %(label)s has a non-finite or invalid value: %(value)r."
+msgstr "Элемент %(label)s: нечисловое или бесконечное значение: %(value)r."
+
+msgid "Use a finite number."
+msgstr "Используйте конечное число."
+
+msgid "Item %(label)s has a negative value: %(value)s."
+msgstr "Элемент %(label)s: отрицательное значение: %(value)s."
+
+msgid "Values must be zero or positive."
+msgstr "Значения должны быть нулевыми или положительными."
+
+msgid "Item %(label)s has an invalid color: %(color)r."
+msgstr "Элемент %(label)s: недопустимый цвет: %(color)r."
+
+msgid "Use a hex color like #ff8800 or #f80."
+msgstr "Используйте hex-цвет вида #ff8800 или #f80."
+
+msgid "Duplicate label %(label)r appears %(count)d times."
+msgstr "Подпись %(label)r повторяется %(count)d раз(а)."
+
+msgid "Unique labels make the chart easier to read."
+msgstr "Уникальные подписи упрощают чтение графика."
+
+msgid "A %(chart)s chart requires all values to be positive."
+msgstr "Для диаграммы «%(chart)s» все значения должны быть положительными."
+
+msgid "Remove zero/negative items or switch chart type."
+msgstr "Удалите нулевые или отрицательные элементы либо смените тип диаграммы."
+
+msgid "%(chart)s values must sum to 100 (got %(total)g)."
+msgstr "Сумма значений (%(chart)s) должна быть равна 100 (сейчас %(total)g)."
+
+msgid "Adjust values by %(delta)+g to reach 100."
+msgstr "Измените значения на %(delta)+g, чтобы получить 100."
+
+msgid "A %(chart)s chart with %(count)d slices is hard to read."
+msgstr "В диаграмме «%(chart)s» %(count)d сегментов — это трудно читать."
+
+msgid "Consider grouping small slices into 'Other'."
+msgstr "Объедините мелкие сегменты в «Прочее»."
+
+msgid "All values are zero; the chart will look empty."
+msgstr "Все значения нулевые; график будет пустым."
+
+msgid "Provide non-zero values to see an animation."
+msgstr "Укажите ненулевые значения, чтобы увидеть анимацию."
+
+msgid "Ready"
+msgstr "Готово"
+
+msgid "Fix 1 issue"
+msgstr "Исправьте 1 проблему"
+
+msgid "Fix %d issues"
+msgstr "Исправьте %d проблем"
+

@@ -181,7 +181,9 @@ def _new_figure(width: int, height: int, style: dict, transparent: bool | None):
     else:
         background = style.get("background") or "#101828"
         fig.patch.set_facecolor(background)
+        fig.patch.set_alpha(1.0)
         ax.set_facecolor(background)
+        ax.patch.set_alpha(1.0)
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
     ax.spines["left"].set_color(style.get("grid", "#374151"))

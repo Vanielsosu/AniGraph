@@ -86,7 +86,8 @@ def build_ffmpeg_command(options: ExportOptions, frame_pattern: str,
             str(out_path),
         ]
     elif fmt == "apng":
-        cmd += ["-c:v", "apng", "-pix_fmt", "rgba", "-plays", "0", str(out_path)]
+        cmd += ["-c:v", "apng", "-pix_fmt", "rgba", "-plays", "0",
+                "-f", "apng", str(out_path)]
     else:
         raise ValueError(f"unsupported video format: {fmt}")
     return cmd

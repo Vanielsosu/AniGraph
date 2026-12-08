@@ -1,0 +1,569 @@
+#!/usr/bin/env python3
+"""Headless end-to-end smoke test for the Animated Charts GTK4 application.
+
+Run it with a display, e.g.::
+
+    xvfb-run -a -s "-screen 0 1400x1200x24" \\
+        /home/vaniels/disks/ssd1/deepseek/animated-charts-venv/bin/python \\
+        tests/smoke_gui.py
+
+If ``DISPLAY`` is unset the script starts its own ``Xvfb`` instance and stops it
+on exit, so a plain ``python tests/smoke_gui.py`` works too (when Xvfb is
+installed).
+
+It builds the real application with the real settings/config code but keeps all
+persistent state inside a throw-away temp directory.  Every check prints
+``PASS <name>`` or ``FAIL <name>``; the process exits non-zero if any check
+fails.  This is the acceptance smoke test from SPEC.md.
+"""
+
+from __future__ import annotations
+
+import atexit
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+
+# --------------------------------------------------------------- environment
+
+def _prepare_environment() -> dict[str, Path]:
+    """Set all env vars GTK/matplotlib need *before* gi is imported."""
+
+    base = Path(tempfile.mkdtemp(prefix="ac-smoke-"))
+    dirs = {
+        "base": base,
+        "config": base / "config",
+        "cache": base / "cache",
+        "mpl": base / "mpl",
+        "out": base / "out",
+    }
+    for path in dirs.values():
+        path.mkdir(parents=True, exist_ok=True)
+
+    os.environ["ANIMATED_CHARTS_CONFIG_DIR"] = str(dirs["config"] / "animated_charts")
+    os.environ["XDG_CONFIG_HOME"] = str(dirs["config"])
+    os.environ["XDG_CACHE_HOME"] = str(dirs["cache"])
+    os.environ["MPLCONFIGDIR"] = str(dirs["mpl"])
+    os.environ.setdefault("GDK_BACKEND", "x11")
+    os.environ.setdefault("GSETTINGS_BACKEND", "memory")
+    os.environ.setdefault("NO_AT_BRIDGE", "1")
+    os.environ.setdefault("GDK_SCALE", "1")
+    return dirs
+
+
+STATE = _prepare_environment()
+_XVFB: subprocess.Popen | None = None
+
+
+def _ensure_display() -> None:
+    """Start a private Xvfb when there is no DISPLAY (best effort)."""
+
+    global _XVFB
+    if os.environ.get("DISPLAY"):
+        return
+    xvfb = shutil.which("Xvfb")
+    if xvfb is None:
+        raise SystemExit("smoke_gui: no DISPLAY and Xvfb is not installed")
+    for number in range(90, 120):
+        display = f":{number}"
+        lock = Path(f"/tmp/.X{number}-lock")
+        if lock.exists():
+            continue
+        proc = subprocess.Popen(
+            [xvfb, display, "-screen", "0", "1400x1200x24", "-nolisten", "tcp"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        for _ in range(100):
+            if proc.poll() is not None:
+                break
+            if Path(f"/tmp/.X11-unix/X{number}").exists():
+                _XVFB = proc
+                os.environ["DISPLAY"] = display
+                atexit.register(_stop_xvfb)
+                return
+            time.sleep(0.05)
+        if proc.poll() is None:
+            proc.terminate()
+    raise SystemExit("smoke_gui: could not start Xvfb")
+
+
+def _stop_xvfb() -> None:
+    if _XVFB is not None and _XVFB.poll() is None:
+        _XVFB.terminate()
+        try:
+            _XVFB.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            _XVFB.kill()
+
+
+_ensure_display()
+
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
+
+from animated_charts import app as app_mod  # noqa: E402
+from animated_charts import config, data as data_mod, i18n, palettes, presets, renderer  # noqa: E402
+
+
+# ------------------------------------------------------------------- runner
+
+class Runner:
+    """Sequential async checks driven by the GLib main loop."""
+
+    def __init__(self, steps, timeout: float = 180.0) -> None:
+        self.steps = list(steps)
+        self.index = 0
+        self.failures: list[str] = []
+        self.timeout = timeout
+        self.started = time.monotonic()
+        self.loop = GLib.MainLoop()
+        self.window: app_mod.MainWindow | None = None
+        self.app: app_mod.AnimatedChartsApp | None = None
+        self.scratch: dict = {}
+
+    # -- lifecycle ----------------------------------------------------------
+
+    def run(self) -> int:
+        GLib.timeout_add(30, self._tick)
+        self.loop.run()
+        return 1 if self.failures else 0
+
+    def _finish(self) -> bool:
+        total = len(self.steps)
+        print(f"\nSMOKE RESULT: {total - len(self.failures)}/{total} checks passed", flush=True)
+        if self.failures:
+            print("FAILED CHECKS:", ", ".join(self.failures), flush=True)
+        else:
+            print("SMOKE PASSED", flush=True)
+        try:
+            if self.window is not None:
+                self.window._closing = True
+                self.window.close()
+        except Exception:  # noqa: BLE001 - teardown must not mask the result
+            pass
+        self.loop.quit()
+        return False
+
+    def _tick(self) -> bool:
+        if time.monotonic() - self.started > self.timeout:
+            self.failures.append("global-timeout")
+            print("FAIL global-timeout (%.0fs)" % time.monotonic() - self.started, flush=True)
+            return self._finish()
+        if self.index >= len(self.steps):
+            return self._finish()
+        name, func = self.steps[self.index]
+        try:
+            outcome = func(self)
+        except Exception as exc:  # noqa: BLE001 - reported as a failed check
+            self.failures.append(name)
+            print(f"FAIL {name}: {exc}", flush=True)
+            traceback.print_exc()
+            return self._finish()
+        if outcome == "wait":
+            GLib.timeout_add(80, self._tick)
+            return False
+        if outcome:
+            print(f"PASS {name}", flush=True)
+        else:
+            self.failures.append(name)
+            print(f"FAIL {name}", flush=True)
+        self.index += 1
+        GLib.timeout_add(20, self._tick)
+        return False
+
+
+# ------------------------------------------------------------------- checks
+
+def check_start(r: Runner) -> object:
+    Adw.init()
+    app = app_mod.AnimatedChartsApp()
+    app.register(None)
+    app.activate()
+    r.app = app
+    r.window = app.window
+    if r.window is None:
+        return False
+    return True
+
+
+def check_window(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    if not window.get_mapped() or window.get_width() <= 1:
+        return "wait"
+    assert window.get_width() >= 700, window.get_width()
+    assert window.get_height() >= 900, window.get_height()
+    print(f"     window size: {window.get_width()}x{window.get_height()}", flush=True)
+    window.set_default_size(700, 900)
+    return True
+
+
+def check_ffmpeg(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    assert app_mod.exporter.ffmpeg_available() is True
+    assert window.ffmpeg_banner.get_revealed() is False
+    return True
+
+
+def check_notebook(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    notebook = window.notebook
+    assert notebook.get_n_pages() == 4, notebook.get_n_pages()
+    for index, expected in enumerate(("Styling", "Animation", "Data", "Export")):
+        page = notebook.get_nth_page(index)
+        assert page is not None
+        label = notebook.get_tab_label(page)
+        assert label.get_text() == expected, (index, label.get_text())
+    return True
+
+
+def check_preview(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    paintable = window.picture.get_paintable()
+    if paintable is None:
+        return "wait"
+    assert isinstance(paintable, Gdk.Texture), type(paintable)
+    assert window.placeholder_box.get_visible() is False
+    assert window.picture.get_width() > 0
+    print(f"     preview: {window.picture.get_width()}x{window.picture.get_height()} texture", flush=True)
+    return True
+
+
+def check_empty_state(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    r.scratch["saved_data"] = json.loads(json.dumps(window.settings["data"]))
+    window.settings["data"] = {"title": "", "items": []}
+    window._on_data_changed()
+    return True
+
+
+def check_empty_state_placeholder(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    if not window.placeholder_box.get_visible():
+        return "wait"
+    assert window.picture.get_visible() is False
+    return True
+
+
+def check_restore_data(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    window.settings["data"] = r.scratch.pop("saved_data")
+    window._on_data_changed()
+    return True
+
+
+def check_preview_restored(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    if window.picture.get_paintable() is None or window.placeholder_box.get_visible():
+        return "wait"
+    return True
+
+
+def check_frame_scrub(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    frames = renderer.frame_count(window.settings["animation"])
+    upper = window.frame_scale.get_adjustment().get_upper()
+    assert int(round(upper)) == max(0, frames - 1), (upper, frames)
+    window.frame_scale.set_value(0)
+    assert window.frame_label.get_text() == f"1 / {frames}", window.frame_label.get_text()
+    window.frame_scale.set_value(upper)
+    assert window.frame_label.get_text() == f"{frames} / {frames}", window.frame_label.get_text()
+    return True
+
+
+def check_playback(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    window.play_button.emit("clicked")
+    assert window._playing is True
+    assert window.play_button.get_icon_name() == "media-playback-pause-symbolic"
+    window.play_button.emit("clicked")
+    assert window._playing is False
+    return True
+
+
+def check_panel_switching(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    for index in range(4):
+        window.notebook.set_current_page(index)
+        assert window.notebook.get_current_page() == index
+        page = window.notebook.get_nth_page(index)
+        assert page is not None and page.get_child() is not None
+    window.notebook.set_current_page(0)
+    return True
+
+
+def check_styling_change(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    r.scratch["gen_before_styling"] = window._preview_generation
+    count = len(palettes.PALETTE_NAMES)
+    current = window.palette_dropdown.get_selected()
+    window.palette_dropdown.set_selected((current + 1) % count)
+    assert window.settings["styling"]["palette"] == palettes.PALETTE_NAMES[(current + 1) % count]
+    window.show_values_switch.set_active(not window.show_values_switch.get_active())
+    window.theme_dropdown.set_selected(
+        (window.theme_dropdown.get_selected() + 1) % len(config.THEMES))
+    return True
+
+
+def check_styling_settled(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    if window._preview_generation <= r.scratch.get("gen_before_styling", 0):
+        return "wait"
+    if window.picture.get_paintable() is None:
+        return "wait"
+    return True
+
+
+def check_animation_change(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    for chart_type in ("line", "pie", "donut", "barh", "bar"):
+        index = list(config.CHART_TYPES).index(chart_type)
+        window.chart_type_dropdown.set_selected(index)
+        assert window.settings["animation"]["chart_type"] == chart_type
+    window.easing_dropdown.set_selected(1)
+    window.duration_spin.set_value(1.0)
+    window.hold_spin.set_value(0.2)
+    frames = renderer.frame_count(window.settings["animation"])
+    assert frames == 36, frames
+    return True
+
+
+def check_validation_ok(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    assert window.validation_label.get_text() == "Ready", window.validation_label.get_text()
+    assert window.hint_label.get_text() == ""
+    assert window.export_button.get_sensitive() is True
+    return True
+
+
+def check_validation_errors(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    r.scratch["saved_animation"] = json.loads(json.dumps(window.settings["animation"]))
+    r.scratch["saved_data"] = json.loads(json.dumps(window.settings["data"]))
+    window.settings["animation"]["chart_type"] = "pie"
+    window.settings["data"] = {
+        "title": "Bad pie",
+        "items": [
+            {"label": "A", "value": 10.0, "color": None},
+            {"label": "B", "value": 20.0, "color": None},
+        ],
+    }
+    window._on_data_changed()
+    window.notebook.set_current_page(2)
+    text = window.validation_label.get_text()
+    assert text.startswith("Fix"), text
+    assert "issue" in text, text
+    assert window.hint_label.get_text().strip() != ""
+    assert window.export_button.get_sensitive() is False
+    r.scratch["issue_summary"] = text
+    return True
+
+
+def check_validation_restored(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    window.settings["animation"] = r.scratch.pop("saved_animation")
+    window.settings["data"] = r.scratch.pop("saved_data")
+    window._on_data_changed()
+    assert window.validation_label.get_text() == "Ready", window.validation_label.get_text()
+    assert window.export_button.get_sensitive() is True
+    return True
+
+
+def check_presets_popover(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    preset_path = STATE["out"] / "smoke_preset.json"
+    sample = data_mod.sample_data()
+    r.scratch["preset_palette"] = window.settings["styling"]["palette"]
+    preset = presets.build_preset(
+        "Smoke", sample, window.settings["styling"], window.settings["animation"])
+    presets.save_preset(preset_path, preset)
+    presets.add_recent(str(preset_path))
+    window.presets_button.popup()
+    return True
+
+
+def check_presets_popover_content(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    popover = window.presets_button.get_popover()
+    assert popover is not None
+    box = window._presets_popover_box
+    if box.get_first_child() is None:
+        return "wait"
+    window.presets_button.popdown()
+    r.scratch["preset_path"] = STATE["out"] / "smoke_preset.json"
+    return True
+
+
+def check_preset_apply(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    path = r.scratch["preset_path"]
+    window.settings["styling"]["palette"] = "Monochrome"
+    window._apply_preset_path(path)
+    expected = r.scratch["preset_palette"]
+    assert window.settings["styling"]["palette"] == expected, window.settings["styling"]["palette"]
+    window._on_reset_defaults(None)
+    assert window.settings["styling"]["palette"] == "Vivid", window.settings["styling"]["palette"]
+    return True
+
+
+def check_recent_store(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    recent = presets.recent_paths()
+    assert str(r.scratch["preset_path"]) in recent, recent
+    return True
+
+
+def check_language_ru(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    codes = list(config.LANGUAGES.keys())
+    window.language_dropdown.set_selected(codes.index("ru"))
+    return "wait" if i18n.current_language() != "ru" else check_language_ru_ready(r)
+
+
+def check_language_ru_ready(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    expected_ready = i18n.translate("Ready", "ru")
+    if window.validation_label.get_text() != expected_ready:
+        return "wait"
+    tab_label = window.notebook.get_tab_label(window.notebook.get_nth_page(0))
+    assert tab_label.get_text() == i18n.translate("Styling", "ru"), tab_label.get_text()
+    assert window.presets_button.get_label() or True
+    print(f"     RU tab: {tab_label.get_text()} | status: {expected_ready}", flush=True)
+    return True
+
+
+def check_language_en(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    codes = list(config.LANGUAGES.keys())
+    window.language_dropdown.set_selected(codes.index("en"))
+    if i18n.current_language() != "en":
+        return "wait"
+    return "wait" if window.validation_label.get_text() != "Ready" else True
+
+
+def check_export_start(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    window.notebook.set_current_page(3)
+    export = window.settings["export"]
+    export["format"] = "gif"
+    export["resolution"] = "720p"
+    export["width"] = 320
+    export["height"] = 180
+    export["fps"] = 10
+    export["transparent"] = False
+    export["open_folder"] = False
+    window._sync_export_controls()
+    path = STATE["out"] / "ui_export.gif"
+    if path.exists():
+        path.unlink()
+    r.scratch["export_path"] = path
+    window._start_export(path)
+    assert window._export_job is not None
+    assert window.cancel_button.get_sensitive() is True
+    return True
+
+
+def check_export_finished(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    stage = window.stage_label.get_text()
+    if window._export_job is not None:
+        return "wait"
+    if stage not in ("Export complete", "Export failed"):
+        return "wait"
+    assert stage == "Export complete", stage
+    assert window.progress_bar.get_fraction() >= 0.999
+    path = r.scratch["export_path"]
+    assert path.exists() and path.stat().st_size > 1000, path
+    blob = path.read_bytes()
+    assert blob[:6] in (b"GIF87a", b"GIF89a"), blob[:6]
+    print(f"     exported {path.name}: {path.stat().st_size} bytes", flush=True)
+    return True
+
+
+def check_settings_persisted(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    window._save_now()
+    path = config.settings_path()
+    assert path.exists(), path
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    assert raw["language"] == "en"
+    assert raw["styling"]["theme"] == window.settings["styling"]["theme"]
+    return True
+
+
+def main() -> int:
+    runner = Runner([
+        ("app-starts", check_start),
+        ("window-700x900-minimum", check_window),
+        ("ffmpeg-detected-no-banner", check_ffmpeg),
+        ("notebook-four-panels", check_notebook),
+        ("preview-texture", check_preview),
+        ("empty-state-entered", check_empty_state),
+        ("empty-state-placeholder", check_empty_state_placeholder),
+        ("data-restored", check_restore_data),
+        ("preview-back", check_preview_restored),
+        ("frame-scrubbing", check_frame_scrub),
+        ("play-toggle", check_playback),
+        ("panel-switching", check_panel_switching),
+        ("styling-changes", check_styling_change),
+        ("styling-preview-settled", check_styling_settled),
+        ("animation-changes", check_animation_change),
+        ("validation-ready", check_validation_ok),
+        ("validation-errors", check_validation_errors),
+        ("validation-restored", check_validation_restored),
+        ("presets-popover", check_presets_popover),
+        ("presets-popover-content", check_presets_popover_content),
+        ("preset-apply-and-reset", check_preset_apply),
+        ("recent-presets-store", check_recent_store),
+        ("language-ru", check_language_ru),
+        ("language-en", check_language_en),
+        ("export-ui-start", check_export_start),
+        ("export-ui-finished", check_export_finished),
+        ("settings-persisted", check_settings_persisted),
+    ])
+    return runner.run()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

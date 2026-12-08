@@ -8,4 +8,12 @@ if [[ -x "$VENV/bin/python" ]]; then
 else
     PY="python3"
 fi
+# Compile the Russian gettext catalog on demand (needs msgfmt).
+PO="$HERE/locale/ru/LC_MESSAGES/animated_charts.po"
+MO="$HERE/locale/ru/LC_MESSAGES/animated_charts.mo"
+if command -v msgfmt >/dev/null 2>&1 && [[ -f "$PO" ]]; then
+    if [[ ! -f "$MO" || "$PO" -nt "$MO" ]]; then
+        "$PY" "$HERE/scripts/build_locale.py" ru >/dev/null 2>&1 || true
+    fi
+fi
 exec "$PY" -m animated_charts "$@"
