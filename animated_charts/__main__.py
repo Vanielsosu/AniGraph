@@ -33,7 +33,7 @@ def _check() -> int:
     problems = []
     if not exporter.ffmpeg_available():
         problems.append("ffmpeg not found on PATH")
-    print(f"animated-charts {__version__}")
+    print(f"anigraph {__version__}")
     print(f"python      {sys.version.split()[0]} ({sys.executable})")
     print(
         "gtk         "
@@ -54,9 +54,9 @@ def _check() -> int:
 def _smoke(timeout_ms: int = 2500) -> int:
     from gi.repository import GLib
 
-    from .app import AnimatedChartsApp
+    from .app import AniGraphApp
 
-    app = AnimatedChartsApp()
+    app = AniGraphApp()
 
     def _quit() -> bool:
         app.quit()
@@ -71,7 +71,7 @@ def _smoke(timeout_ms: int = 2500) -> int:
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if "--version" in argv:
-        print(f"animated-charts {__version__}")
+        print(f"anigraph {__version__}")
         return 0
     if "--check" in argv:
         return _check()

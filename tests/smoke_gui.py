@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Headless end-to-end smoke test for the Animated Charts GTK4 application.
+"""Headless end-to-end smoke test for the AniGraph GTK4 application.
 
 Run it with a display, e.g.::
 
@@ -134,7 +134,7 @@ class Runner:
         self.started = time.monotonic()
         self.loop = GLib.MainLoop()
         self.window: app_mod.MainWindow | None = None
-        self.app: app_mod.AnimatedChartsApp | None = None
+        self.app: app_mod.AniGraphApp | None = None
         self.scratch: dict = {}
 
     # -- lifecycle ----------------------------------------------------------
@@ -192,7 +192,7 @@ class Runner:
 
 def check_start(r: Runner) -> object:
     Adw.init()
-    app = app_mod.AnimatedChartsApp()
+    app = app_mod.AniGraphApp()
     app.register(None)
     app.activate()
     r.app = app

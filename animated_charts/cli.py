@@ -23,7 +23,7 @@ from . import __version__, config, data, exporter, functions, project, renderer
 VIDEO_FORMATS = ("mp4", "webm", "gif", "apng")
 
 USAGE_HINT = (
-    "animated-charts: headless rendering CLI.\n"
+    "anigraph: headless rendering CLI.\n"
     "  --render PROJECT --out PATH [--format mp4|webm|gif|png_sequence|apng]\n"
     "                   [--width N] [--height N] [--fps N]\n"
     "  --render PROJECT --frame N --png PATH   (single frame)\n"
@@ -248,7 +248,7 @@ def run(argv: list[str] | None = None) -> int:
     args = parser.parse_args(args_list)
 
     if args.version:
-        print(f"animated_charts {__version__}")
+        print(f"anigraph {__version__}")
         return 0
 
     if not args.render or (not args.png and not args.out):

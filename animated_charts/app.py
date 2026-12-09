@@ -112,7 +112,7 @@ class MainWindow(Gtk.ApplicationWindow):
     # ------------------------------------------------------------------ build
 
     def _build_ui(self) -> None:
-        self.set_title("Animated Charts")
+        self.set_title(config.APP_NAME)
         try:
             width = int(self.settings.get("window_width", 1180))
             height = int(self.settings.get("window_height", 1000))
@@ -122,7 +122,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.set_size_request(700, 900)
 
         header = Gtk.HeaderBar()
-        title_label = Gtk.Label(label=_("Animated Charts"))
+        title_label = Gtk.Label(label=_("AniGraph"))
         title_label.add_css_class("title")
         header.set_title_widget(title_label)
         self.language_dropdown = self._build_language_dropdown()
@@ -2330,7 +2330,7 @@ class MainWindow(Gtk.ApplicationWindow):
             self._schedule_preview()
 
 
-class AnimatedChartsApp(Gtk.Application):
+class AniGraphApp(Gtk.Application):
     """Gtk.Application with a single main window."""
 
     def __init__(self):
@@ -2354,5 +2354,5 @@ class AnimatedChartsApp(Gtk.Application):
 
 def run() -> int:
     Adw.init()
-    app = AnimatedChartsApp()
+    app = AniGraphApp()
     return app.run(None)

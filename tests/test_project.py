@@ -34,7 +34,7 @@ def sample_settings() -> dict:
 
 def test_build_project_shape():
     doc = project.build_project(sample_settings())
-    assert doc["app"] == "animated-charts"
+    assert doc["app"] == project.APP_ID
     assert doc["kind"] == "project"
     assert doc["version"] == project.PROJECT_VERSION == 1
     for section in ("data", "styling", "animation", "function", "export"):
@@ -158,7 +158,7 @@ def test_load_wrong_app_id_raises(tmp_path):
         json.dumps({"app": "some-other-app", "kind": "project", "version": 1}),
         encoding="utf-8",
     )
-    with pytest.raises(ValueError, match="animated-charts"):
+    with pytest.raises(ValueError, match="anigraph"):
         project.load_project(path)
 
 
@@ -183,7 +183,7 @@ def test_load_legacy_without_wrapper(tmp_path):
 
 
 def test_load_fills_defaults_for_missing_sections(tmp_path):
-    doc = {"app": "animated-charts", "kind": "project", "version": 1,
+    doc = {"app": project.APP_ID, "kind": "project", "version": 1,
            "data": {"title": "Only data"}}
     path = tmp_path / "partial.chartproj"
     path.write_text(json.dumps(doc), encoding="utf-8")

@@ -1,4 +1,4 @@
-# Animated Charts — GTK4 chart animation studio
+# AniGraph — GTK4 chart animation studio
 
 A PyGObject (GTK 4) desktop application that renders animated charts with
 matplotlib and exports them with ffmpeg. This file is the single source of

@@ -1,4 +1,4 @@
-"""Chart data model, import/export and validation for Animated Charts.
+"""Chart data model, import/export and validation for AniGraph.
 
 Pure stdlib module: dataclasses, csv parsing, JSON round-trip and a small
 validation engine used by the UI status bar. Python 3.10+.

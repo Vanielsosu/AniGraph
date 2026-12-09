@@ -1,4 +1,4 @@
-"""Preset save/load and recent-preset list for Animated Charts.
+"""Preset save/load and recent-preset list for AniGraph.
 
 A preset is a JSON document bundling chart data, styling and animation:
 

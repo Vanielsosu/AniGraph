@@ -19,7 +19,8 @@ PROJECT_VERSION = 1
 PROJECT_SUFFIX = ".chartproj"
 MAX_RECENT_PROJECTS = 8
 
-APP_ID = "animated-charts"
+APP_ID = "anigraph"
+LEGACY_APP_IDS = frozenset({"animated-charts"})
 KIND = "project"
 
 SECTIONS = ("data", "styling", "animation", "function", "export")
@@ -83,9 +84,10 @@ def save_project(path, settings: dict) -> Path:
 def _extract_sections(raw: dict) -> dict:
     """Pull the section dicts out of a wrapped or legacy project document."""
 
-    if raw.get("app") != APP_ID and not any(k in raw for k in SECTIONS):
+    if (raw.get("app") not in {APP_ID, *LEGACY_APP_IDS}
+            and not any(k in raw for k in SECTIONS)):
         raise ValueError(
-            "not an animated-charts project file "
+            "not an AniGraph project file "
             f'(expected app="{APP_ID}")'
         )
     sections = {}

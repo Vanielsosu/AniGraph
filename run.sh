@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Launch Animated Charts using the project virtualenv when available.
+# Launch AniGraph using the project virtualenv when available.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VENV="${ANIMATED_CHARTS_VENV:-$(dirname "$HERE")/animated-charts-venv}"

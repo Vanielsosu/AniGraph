@@ -64,7 +64,7 @@ def make_project(path: Path, **overrides) -> Path:
 def test_version(capsys):
     assert cli.run(["--version"]) == 0
     out = capsys.readouterr().out
-    assert out.startswith("animated_charts ")
+    assert out.startswith("anigraph ")
     from animated_charts import __version__
     assert __version__ in out
 
@@ -227,7 +227,7 @@ def test_main_version_flag():
         cwd=PROJECT_ROOT, capture_output=True, text=True, timeout=60,
     )
     assert result.returncode == 0
-    assert "animated-charts" in result.stdout
+    assert "anigraph" in result.stdout
 
 
 def test_main_check_flag_reports_dependencies():

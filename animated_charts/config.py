@@ -15,8 +15,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-APP_ID = "io.github.animated_charts"
-APP_NAME = "Animated Charts"
+APP_ID = "io.github.vanielsosu.AniGraph"
+APP_NAME = "AniGraph"
 CONFIG_DIR_NAME = "animated_charts"
 SETTINGS_FILE = "settings.json"
 
@@ -264,4 +264,4 @@ def is_config_writable() -> bool:
 def warn(message: str) -> None:
     """Small helper so headless/CLI code can report non-fatal problems."""
 
-    print(f"[animated-charts] {message}", file=sys.stderr)
+    print(f"[anigraph] {message}", file=sys.stderr)

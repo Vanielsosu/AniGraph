@@ -1,4 +1,4 @@
-# Animated Charts v2 — worker contract
+# AniGraph v2 — worker contract
 
 Extends SPEC.md. The Lead owns `app.py`, `renderer.py`, `config.py`, packaging and the
 GUI smoke test; workers create **only the new files named in their task** plus their

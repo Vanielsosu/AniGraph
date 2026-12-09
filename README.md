@@ -1,6 +1,6 @@
-# Animated Charts
+# AniGraph
 
-A GTK4 desktop app for building animated charts with **matplotlib** and encoding
+AniGraph is a GTK4 desktop app for building animated charts with **matplotlib** and encoding
 them with **ffmpeg** — bar, horizontal bar, line, pie, donut and function graphs
 with styling, validated data, presets, projects, batch export and one-click
 export to video, GIF or images.
@@ -8,7 +8,8 @@ export to video, GIF or images.
 ![format](https://img.shields.io/badge/UI-GTK4%20%2B%20libadwaita-blue)
 ![renderer](https://img.shields.io/badge/renderer-matplotlib-11557c)
 ![encoder](https://img.shields.io/badge/encoder-ffmpeg-2f8d46)
-![version](https://img.shields.io/badge/version-2.0.0-informational)
+![version](https://img.shields.io/badge/version-0.3.0%20beta-informational)
+![license](https://img.shields.io/badge/license-MIT-blue)
 
 ## Features
 
@@ -172,7 +173,7 @@ xvfb-run -a -s "-screen 0 1400x1200x24" \
 ## Project layout
 
 ```
-animated-charts/
+AniGraph/
 ├── run.sh                     # launcher (auto-builds the RU catalog)
 ├── requirements.txt
 ├── SPEC.md                    # architecture, module contracts, acceptance
@@ -217,10 +218,10 @@ Prebuilt AppImages are produced by `packaging/build_appimage.py`:
 
 | Artifact | Size | Contents |
 |---|---|---|
-| `AnimatedCharts-<version>-x86_64-light.AppImage` | ~1.0 MiB | app code; uses system Python 3 + GTK4/libadwaita + matplotlib |
-| `AnimatedCharts-<version>-x86_64-full.AppImage` | ~304 MiB | Python, GTK4/libadwaita, matplotlib, fonts, icons, static ffmpeg |
-| `AnimatedCharts-<version>-aarch64-light.AppImage` | ~0.3 MiB | same as x86_64 light, for arm64 |
-| `AnimatedCharts-<version>-aarch64-full.AppImage` | ~326 MiB | same as x86_64 full, for arm64 |
+| `AniGraph-<version>-x86_64-light.AppImage` | ~1.0 MiB | app code; uses system Python 3 + GTK4/libadwaita + matplotlib |
+| `AniGraph-<version>-x86_64-full.AppImage` | ~304 MiB | Python, GTK4/libadwaita, matplotlib, fonts, icons, static ffmpeg |
+| `AniGraph-<version>-aarch64-light.AppImage` | ~0.3 MiB | same as x86_64 light, for arm64 |
+| `AniGraph-<version>-aarch64-full.AppImage` | ~326 MiB | same as x86_64 full, for arm64 |
 
 Build everything with:
 
@@ -256,3 +257,9 @@ same way; this is how the arm64 full image was validated in this workspace.
 
 Heavy work always runs on Python threads and only touches GTK through
 `GLib.idle_add`; the main loop is never blocked.
+
+## License
+
+MIT — see [LICENSE](LICENSE). The application bundles no third-party code in the
+source tree; the self-contained AppImages bundle distro packages (Python, GTK4,
+libadwaita, matplotlib, fonts, ffmpeg) under their respective licenses.

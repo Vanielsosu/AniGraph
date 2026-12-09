@@ -42,8 +42,8 @@ BUILD = ROOT / "build" / "appimage"
 CACHE = BUILD / "cache"
 DIST = ROOT / "dist"
 
-APP_NAME = "Animated Charts"
-APP_ID = "io.github.animated_charts"
+APP_NAME = "AniGraph"
+APP_ID = "io.github.vanielsosu.AniGraph"
 FFMPEG_TARS = {
     "x86_64": "ffmpeg-amd64-static.tar.xz",
     "aarch64": "ffmpeg-arm64-static.tar.xz",
@@ -297,7 +297,7 @@ def copy_project(appdir: Path) -> Path:
     )
     shutil.copytree(ROOT / "locale", target / "locale")
     shutil.copytree(ROOT / "scripts", target / "scripts")
-    docs = appdir / "usr" / "share" / "doc" / "animated-charts"
+    docs = appdir / "usr" / "share" / "doc" / "anigraph"
     docs.mkdir(parents=True, exist_ok=True)
     for name in ("README.md", "SPEC.md", "SPEC_V2.md", "requirements.txt"):
         source = ROOT / name
@@ -314,7 +314,7 @@ def copy_desktop_entry(appdir: Path, version: str) -> None:
         f"Name={APP_NAME}\n"
         "GenericName=Chart Animation Studio\n"
         "Comment=Create animated charts with matplotlib and ffmpeg\n"
-        "Exec=AnimatedCharts\n"
+        "Exec=AniGraph\n"
         f"Icon={APP_ID}\n"
         "Terminal=false\n"
         "Categories=Graphics;Education;\n"
@@ -324,7 +324,7 @@ def copy_desktop_entry(appdir: Path, version: str) -> None:
         encoding="utf-8",
     )
     icon = appdir / f"{APP_ID}.png"
-    shutil.copy2(ROOT / "packaging" / "animated-charts.png", icon)
+    shutil.copy2(ROOT / "packaging" / "anigraph.png", icon)
     shutil.copy2(icon, appdir / ".DirIcon")
 
 
@@ -332,29 +332,29 @@ def write_light_apprun(appdir: Path) -> None:
     apprun = appdir / "AppRun"
     apprun.write_text(
         """#!/bin/sh
-# Animated Charts - light AppImage.
+# AniGraph - light AppImage.
 # Runs the bundled application code with the system Python 3 + PyGObject
 # (GTK4/libadwaita) + matplotlib.  Use the "full" AppImage when these are
 # not installed on the target system.
 set -eu
 HERE="$(dirname "$(readlink -f "$0")")"
 export PYTHONPATH="$HERE/usr/lib/animated-charts${PYTHONPATH:+:$PYTHONPATH}"
-CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/animated-charts"
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/anigraph"
 if ! mkdir -p "$CACHE_DIR" 2>/dev/null; then
-    CACHE_DIR="${TMPDIR:-/tmp}/animated-charts-cache-${UID:-0}"
+    CACHE_DIR="${TMPDIR:-/tmp}/anigraph-cache-${UID:-0}"
     mkdir -p "$CACHE_DIR"
 fi
 export MPLCONFIGDIR="$CACHE_DIR/matplotlib"
 mkdir -p "$MPLCONFIGDIR" 2>/dev/null || true
 PY="${ANIMATED_CHARTS_PYTHON:-python3}"
 if ! command -v "$PY" >/dev/null 2>&1; then
-    echo "animated-charts: system python3 was not found." >&2
+    echo "anigraph: system python3 was not found." >&2
     echo "This is the light build; install Python 3, GTK4, libadwaita and matplotlib," >&2
     echo "or use the fully self-contained AppImage." >&2
     exit 1
 fi
 if ! "$PY" -c "import gi, matplotlib, numpy" >/dev/null 2>&1; then
-    echo "animated-charts: missing runtime Python modules (gi/matplotlib/numpy)." >&2
+    echo "anigraph: missing runtime Python modules (gi/matplotlib/numpy)." >&2
     echo "Install PyGObject with GTK4 + libadwaita and matplotlib," >&2
     echo "or use the fully self-contained AppImage." >&2
     exit 1
@@ -367,7 +367,7 @@ exec "$PY" -m animated_charts "$@"
     (appdir / f"{APP_ID}.desktop").write_text(
         (
             appdir / f"{APP_ID}.desktop"
-        ).read_text(encoding="utf-8").replace("Exec=AnimatedCharts", "Exec=AppRun"),
+        ).read_text(encoding="utf-8").replace("Exec=AniGraph", "Exec=AppRun"),
         encoding="utf-8",
     )
 
@@ -376,7 +376,7 @@ def write_full_apprun(appdir: Path) -> None:
     apprun = appdir / "AppRun"
     apprun.write_text(
         """#!/bin/sh
-# Animated Charts - fully self-contained AppImage.
+# AniGraph - fully self-contained AppImage.
 # Bundles Python, GTK4/libadwaita, matplotlib, fonts, icons and ffmpeg.
 set -eu
 HERE="$(dirname "$(readlink -f "$0")")"
@@ -389,9 +389,9 @@ export GI_TYPELIB_PATH="$APPDIR/usr/lib/girepository-1.0"
 export XDG_DATA_DIRS="$APPDIR/usr/share${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
 export GSETTINGS_SCHEMA_DIR="$APPDIR/usr/share/glib-2.0/schemas"
 export PATH="$APPDIR/usr/bin:$PATH"
-CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/animated-charts"
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/anigraph"
 if ! mkdir -p "$CACHE_DIR" 2>/dev/null; then
-    CACHE_DIR="${TMPDIR:-/tmp}/animated-charts-cache-${UID:-0}"
+    CACHE_DIR="${TMPDIR:-/tmp}/anigraph-cache-${UID:-0}"
     mkdir -p "$CACHE_DIR"
 fi
 export MPLCONFIGDIR="$CACHE_DIR/matplotlib"
@@ -419,6 +419,12 @@ exec "$APPDIR/usr/bin/python3.14" -m animated_charts "$@"
         encoding="utf-8",
     )
     apprun.chmod(0o755)
+    (appdir / f"{APP_ID}.desktop").write_text(
+        (
+            appdir / f"{APP_ID}.desktop"
+        ).read_text(encoding="utf-8").replace("Exec=AniGraph", "Exec=AppRun"),
+        encoding="utf-8",
+    )
 
 
 def add_ffmpeg(appdir: Path, arch: str) -> None:
@@ -596,7 +602,7 @@ def build_light(appdir: Path, version: str) -> None:
 # --------------------------------------------------------------------------
 def package_appimage(appdir: Path, arch: str, mode: str, version: str) -> Path:
     DIST.mkdir(parents=True, exist_ok=True)
-    output = DIST / f"AnimatedCharts-{version}-{arch}-{mode}.AppImage"
+    output = DIST / f"AniGraph-{version}-{arch}-{mode}.AppImage"
     if arch == "aarch64":
         # The release-13 aarch64 runtime cannot read zstd squashfs images and
         # the continuous appimagetool only bundles a zstd mksquashfs, so use the
@@ -714,7 +720,7 @@ def main(argv=None) -> int:
     version = read_version()
     BUILD.mkdir(parents=True, exist_ok=True)
     CACHE.mkdir(parents=True, exist_ok=True)
-    log(f"Animated Charts {version} - building {modes} for {arches}")
+    log(f"AniGraph {version} - building {modes} for {arches}")
     images = []
     for arch in arches:
         for mode in modes:

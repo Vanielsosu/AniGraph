@@ -1,4 +1,4 @@
-"""Palettes, themes, resolutions and export formats for Animated Charts.
+"""Palettes, themes, resolutions and export formats for AniGraph.
 
 Pure stdlib module (no GTK / matplotlib imports). Implements the contract
 from SPEC.md section ``### palettes.py (worker)``.

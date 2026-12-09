@@ -1,9 +1,9 @@
-# Russian translation for Animated Charts.
+# Russian translation for AniGraph.
 # Msgids cover every _("...") string used by animated_charts/app.py plus the
 # option labels from animated_charts/config.py.
 msgid ""
 msgstr ""
-"Project-Id-Version: animated-charts\n"
+"Project-Id-Version: anigraph\n"
 "Report-Msgid-Bugs-To: \n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -16,8 +16,8 @@ msgstr "Добавьте хотя бы один элемент, чтобы ув�
 msgid "Add item"
 msgstr "Добавить элемент"
 
-msgid "Animated Charts"
-msgstr "Анимированные графики"
+msgid "AniGraph"
+msgstr "АниГраф"
 
 msgid "Animation"
 msgstr "Анимация"
