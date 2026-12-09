@@ -314,7 +314,7 @@ def copy_desktop_entry(appdir: Path, version: str) -> None:
         f"Name={APP_NAME}\n"
         "GenericName=Chart Animation Studio\n"
         "Comment=Create animated charts with matplotlib and ffmpeg\n"
-        "Exec=AniGraph\n"
+        "Exec=AppRun\n"
         f"Icon={APP_ID}\n"
         "Terminal=false\n"
         "Categories=Graphics;Education;\n"
@@ -364,12 +364,6 @@ exec "$PY" -m animated_charts "$@"
         encoding="utf-8",
     )
     apprun.chmod(0o755)
-    (appdir / f"{APP_ID}.desktop").write_text(
-        (
-            appdir / f"{APP_ID}.desktop"
-        ).read_text(encoding="utf-8").replace("Exec=AniGraph", "Exec=AppRun"),
-        encoding="utf-8",
-    )
 
 
 def write_full_apprun(appdir: Path) -> None:
@@ -419,12 +413,6 @@ exec "$APPDIR/usr/bin/python3.14" -m animated_charts "$@"
         encoding="utf-8",
     )
     apprun.chmod(0o755)
-    (appdir / f"{APP_ID}.desktop").write_text(
-        (
-            appdir / f"{APP_ID}.desktop"
-        ).read_text(encoding="utf-8").replace("Exec=AniGraph", "Exec=AppRun"),
-        encoding="utf-8",
-    )
 
 
 def add_ffmpeg(appdir: Path, arch: str) -> None:
