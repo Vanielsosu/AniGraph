@@ -97,12 +97,14 @@ def test_frame_progress_monotonic_and_bounded_per_easing():
     for easing in config.EASINGS:
         anim["easing"] = easing
         values = [renderer.frame_progress(f, anim) for f in range(n)]
-        assert all(0.0 <= v <= 1.0 for v in values), easing
-        if easing == "bounce":
-            # The bounce curve is intentionally non-monotonic (it dips at the
-            # branch boundaries); only endpoints and bounds are guaranteed.
+        if easing in config.OVERSHOOT_EASINGS:
+            # Overshooting curves wobble around the target on purpose: they may
+            # exceed 1 (and dip below it) mid-animation, but stay in a sane
+            # range and end exactly on the target.
+            assert all(-0.4 <= v <= 1.4 for v in values), easing
             assert abs(values[0]) < 1e-9 and abs(values[-1] - 1.0) < 1e-6
             continue
+        assert all(0.0 <= v <= 1.0 for v in values), easing
         for prev, cur in zip(values, values[1:]):
             assert cur >= prev - 1e-12, (easing, prev, cur)
 

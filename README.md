@@ -8,7 +8,7 @@ export to video, GIF or images.
 ![format](https://img.shields.io/badge/UI-GTK4%20%2B%20libadwaita-blue)
 ![renderer](https://img.shields.io/badge/renderer-matplotlib-11557c)
 ![encoder](https://img.shields.io/badge/encoder-ffmpeg-2f8d46)
-![version](https://img.shields.io/badge/version-0.3.0%20beta-informational)
+![version](https://img.shields.io/badge/version-0.4.0%20beta-informational)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 
 ## Features
@@ -19,10 +19,21 @@ export to video, GIF or images.
 - **Frame scrubbing preview** — frame slider plus a play/pause toggle; stale
   worker results are discarded with a generation counter.
 - **Styling panel** — six preset palettes and per-item custom colors,
-  transparent background, font family and title/label/value sizes, show values,
-  show legend with four legend positions, light/dark theme.
-- **Animation panel** — chart type, six easings, animation duration, hold time,
-  loop, pie/donut rotation direction, initial start angle and explode-on-finish.
+  transparent background; font family plus separate title font, title/subtitle/
+  label/value/legend sizes and bold toggles; show values, show legend with four
+  legend positions, light/dark/system theme.
+- **Animation panel** — chart type, nine easings (including elastic, spring and
+  back overshoot), animation duration, hold time, loop, per-element stagger,
+  pie/donut rotation direction, start angle, reveal style (sweep or grow from
+  center) and explode-on-finish.
+- **Pie/donut strokes** — optional outline for individual slices (width and
+  colour) and a separate outline for the whole chart, including donut holes.
+- **Undo / redo** — `Ctrl+Z` / `Ctrl+Shift+Z` (or `Ctrl+Y`) and header-bar
+  buttons for the last 60 styling, animation and data changes, with rapid
+  edits coalesced into single steps.
+- **Fully scrollable window** — the preview, playback bar, all five panels and
+  the status bar live in one scrollable area, so every control stays reachable
+  even below the 700×900 minimum or with the on-screen keyboard open.
 - **Clean pie / donut charts** — every slice is its own explicit wedge, so slice
   angles and colours always match, zero-value slices are skipped instead of
   leaving labels or hairlines, tiny-slice value labels are omitted, and the
@@ -148,9 +159,9 @@ remote one.
 
 ```bash
 source ../animated-charts-venv/bin/activate
-python -m pytest -q                                   # 270 unit/integration tests
+python -m pytest -q                                   # 286 unit/integration tests
 xvfb-run -a -s "-screen 0 1400x1200x24" \
-    python tests/smoke_gui.py                         # 40 end-to-end GUI checks
+    python tests/smoke_gui.py                         # 48 end-to-end GUI checks
 ```
 
 - `tests/test_palettes.py`, `test_data.py`, `test_ffmpeg_progress.py`,
@@ -162,13 +173,17 @@ xvfb-run -a -s "-screen 0 1400x1200x24" \
 - `tests/test_renderer_pie.py` — pie/donut regressions: slice shares and
   colours, cw/ccw orientation, zero-slice skipping, 16:9 fill, portrait legend
   placement, transparent/opaque backgrounds and progress-to-area scaling.
+- `tests/test_renderer_features.py` — new motion/styling features: overshooting
+  easings, stagger ordering and clamping, grow-from-center reveal, slice and
+  whole-chart stroke pixels, PNG output and the no-GTK import guarantee.
 - `tests/test_exporter.py` — real ffmpeg exports (MP4/WebM/GIF/APNG/PNG
   sequence) verified with `ffprobe`, plus cancellation and failure paths.
 - `tests/smoke_gui.py` — builds the real window under Xvfb and walks through
   preview, scrubbing, playback, all five panels, function markers, validation
   errors, presets, projects, drag & drop, batch and current-frame export,
-  RU↔EN switching, system theme, adaptive layout modes and preview sizing, a
-  GIF export through the UI and settings persistence.
+  RU↔EN switching, system theme, adaptive layout modes and preview sizing,
+  scrollable root, language-dropdown width, typography/stroke controls,
+  undo/redo, a GIF export through the UI and settings persistence.
 
 ## Project layout
 

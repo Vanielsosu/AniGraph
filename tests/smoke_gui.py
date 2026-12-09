@@ -354,7 +354,7 @@ def check_panel_switching(r: Runner) -> object:
         window.notebook.set_current_page(index)
         assert window.notebook.get_current_page() == index
         page = window.notebook.get_nth_page(index)
-        assert page is not None and page.get_child() is not None
+        assert page is not None and page.get_first_child() is not None
     window.notebook.set_current_page(0)
     return True
 
@@ -732,6 +732,163 @@ def check_system_theme(r: Runner) -> object:
     return True
 
 
+def check_scrollable_ui(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    scroller = window.root_scroller
+    assert isinstance(scroller, Gtk.ScrolledWindow)
+    assert scroller.get_policy() == (Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+    assert scroller.get_child() is not None
+    assert window.notebook.get_ancestor(Gtk.ScrolledWindow) is scroller
+    assert window.preview_column.get_ancestor(Gtk.ScrolledWindow) is scroller
+    # The header bar must stay outside the scrolling area.
+    assert window.get_titlebar() is not None
+    return True
+
+
+def check_data_add_item_bottom(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    assert hasattr(window, "add_item_button"), "Add item button missing"
+    container = window.data_items_container
+    assert container.get_last_child() is window.add_item_button
+    assert window.items_box.get_parent() is container
+    before = len(window.settings["data"]["items"])
+    window.add_item_button.emit("clicked")
+    after = len(window.settings["data"]["items"])
+    assert after == before + 1, (before, after)
+    # Remove the row we just added again.
+    window._on_remove_item(None, after - 1)
+    assert len(window.settings["data"]["items"]) == before
+    return True
+
+
+def check_data_title_font_options(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    assert hasattr(window, "data_title_font_dropdown")
+    assert hasattr(window, "data_title_size_spin")
+    assert hasattr(window, "data_title_bold_switch")
+    fonts = list(config.FONT_FAMILIES)
+    index = min(2, len(fonts))
+    window.data_title_font_dropdown.set_selected(index)
+    expected = "" if index == 0 else fonts[index - 1]
+    assert window.settings["styling"]["title_font_family"] == expected
+    window.data_title_font_dropdown.set_selected(0)
+    assert window.settings["styling"]["title_font_family"] == ""
+    window.data_title_size_spin.set_value(24)
+    assert int(window.settings["styling"]["title_size"]) == 24
+    window.data_title_size_spin.set_value(20)
+    window.data_title_bold_switch.set_active(False)
+    assert window.settings["styling"]["title_bold"] is False
+    window.data_title_bold_switch.set_active(True)
+    assert window.settings["styling"]["title_bold"] is True
+    return True
+
+
+def check_language_dropdown_width(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    assert window.language_dropdown.get_size_request()[0] >= 200, (
+        window.language_dropdown.get_size_request())
+    assert window.language_dropdown.has_css_class("ac-language")
+    return True
+
+
+def check_typography_options(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    styling = window.settings["styling"]
+    for attr in ("subtitle_size_spin", "legend_size_spin", "title_font_dropdown",
+                 "title_bold_switch", "value_bold_switch"):
+        assert hasattr(window, attr), attr
+    window.subtitle_size_spin.set_value(15)
+    window.legend_size_spin.set_value(12)
+    assert int(styling["subtitle_size"]) == 15
+    assert int(styling["legend_size"]) == 12
+    window.title_bold_switch.set_active(False)
+    window.value_bold_switch.set_active(True)
+    assert styling["title_bold"] is False
+    assert styling["value_bold"] is True
+    # restore sensible defaults so later screenshot/export checks stay stable
+    window.title_bold_switch.set_active(True)
+    window.value_bold_switch.set_active(False)
+    window.subtitle_size_spin.set_value(13)
+    window.legend_size_spin.set_value(11)
+    return True
+
+
+def check_stroke_options(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    styling = window.settings["styling"]
+    for attr in ("slice_stroke_width_spin", "slice_stroke_button",
+                 "chart_stroke_width_spin", "chart_stroke_button"):
+        assert hasattr(window, attr), attr
+    window.slice_stroke_width_spin.set_value(3.0)
+    assert abs(float(styling["slice_stroke_width"]) - 3.0) < 1e-9
+    window.chart_stroke_width_spin.set_value(2.0)
+    assert abs(float(styling["chart_stroke_width"]) - 2.0) < 1e-9
+    window._on_stroke_color_reset(None, "slice_stroke_color", "slice_stroke_button")
+    assert styling["slice_stroke_color"] == ""
+    # Keep a visible stroke for the remaining previews/export, then restore.
+    window.slice_stroke_width_spin.set_value(1.0)
+    window.chart_stroke_width_spin.set_value(0.0)
+    return True
+
+
+def check_animation_extras(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    animation = window.settings["animation"]
+    for attr in ("easing_dropdown", "stagger_spin", "pie_reveal_dropdown"):
+        assert hasattr(window, attr), attr
+    chart_index = list(config.CHART_TYPES).index("pie")
+    window.chart_type_dropdown.set_selected(chart_index)
+    assert window.settings["animation"]["chart_type"] == "pie"
+    reveal_index = list(config.PIE_REVEALS).index("grow")
+    window.pie_reveal_dropdown.set_selected(reveal_index)
+    assert animation["pie_reveal"] == "grow"
+    easing_index = list(config.EASINGS).index("elastic")
+    window.easing_dropdown.set_selected(easing_index)
+    assert animation["easing"] == "elastic"
+    window.stagger_spin.set_value(0.3)
+    assert abs(float(animation["stagger"]) - 0.3) < 1e-9
+    # back to a neutral chart for the following checks
+    window.easing_dropdown.set_selected(list(config.EASINGS).index("ease_in_out"))
+    window.stagger_spin.set_value(0.0)
+    window.chart_type_dropdown.set_selected(list(config.CHART_TYPES).index("bar"))
+    assert window.settings["animation"]["chart_type"] == "bar"
+    return True
+
+
+def check_undo_redo(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    original = str(window.settings["styling"].get("subtitle", ""))
+    changed = "Undo roundtrip"
+    # Start from a clean history so rapid earlier edits cannot be coalesced
+    # into this step.
+    window._undo_stack.clear()
+    window._redo_stack.clear()
+    window._undo_snapshot = json.loads(json.dumps(window.settings))
+    window._undo_last_time = 0.0
+    window.subtitle_entry.set_text(changed)
+    window._record_undo()
+    assert window.settings["styling"]["subtitle"] == changed
+    assert window.undo_button.get_sensitive() is True
+    window._on_undo_clicked()
+    assert window.settings["styling"]["subtitle"] == original, (
+        window.settings["styling"]["subtitle"], original)
+    assert window.redo_button.get_sensitive() is True
+    window._on_redo_clicked()
+    assert window.settings["styling"]["subtitle"] == changed
+    # restore through another undo so the saved settings stay clean
+    window._on_undo_clicked()
+    assert window.settings["styling"]["subtitle"] == original
+    return True
+
+
 def main() -> int:
     runner = Runner([
         ("app-starts", check_start),
@@ -740,6 +897,8 @@ def main() -> int:
         ("adaptive-preview-size", check_adaptive_preview_size),
         ("ffmpeg-detected-no-banner", check_ffmpeg),
         ("notebook-four-panels", check_notebook),
+        ("scrollable-ui", check_scrollable_ui),
+        ("language-dropdown-width", check_language_dropdown_width),
         ("preview-texture", check_preview),
         ("empty-state-entered", check_empty_state),
         ("empty-state-placeholder", check_empty_state_placeholder),
@@ -765,12 +924,18 @@ def main() -> int:
         ("function-markers", check_function_markers),
         ("function-validation", check_function_validation),
         ("axes-annotations", check_annotations),
+        ("data-add-item-bottom", check_data_add_item_bottom),
+        ("data-title-font-options", check_data_title_font_options),
+        ("typography-options", check_typography_options),
+        ("stroke-options", check_stroke_options),
+        ("animation-extras", check_animation_extras),
         ("project-roundtrip", check_project_roundtrip),
         ("drag-drop-csv", check_drag_drop_csv),
         ("batch-export-ui", check_batch_export_ui),
         ("current-frame-export", check_current_frame_export),
         ("current-frame-ready", check_current_frame_ready),
         ("system-theme", check_system_theme),
+        ("undo-redo", check_undo_redo),
         ("export-ui-start", check_export_start),
         ("export-ui-finished", check_export_finished),
         ("settings-persisted", check_settings_persisted),

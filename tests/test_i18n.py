@@ -23,6 +23,7 @@ EXTRA_MSGIDS = [
     "Linear", "Ease in", "Ease out", "Ease in-out", "Cubic", "Bounce",
     "Right", "Bottom", "Top", "Left", "Clockwise", "Counter-clockwise",
     "Light", "Dark",
+    "Elastic", "Spring", "Back (overshoot)", "Sweep (rotate in)", "Grow from center",
     "MP4 video (.mp4)", "WebM video (.webm)", "Animated GIF (.gif)",
     "PNG sequence (folder)", "Animated PNG (.png)",
 ]

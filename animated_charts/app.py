@@ -95,6 +95,12 @@ class MainWindow(Gtk.ApplicationWindow):
         self._suppress_language = False
         self._marker_pick_mode = False
         self._batch_state: dict | None = None
+        self._key_controller_installed = False
+        self._undo_stack: list[dict] = []
+        self._redo_stack: list[dict] = []
+        self._undo_suppressed = False
+        self._undo_snapshot = copy.deepcopy(settings)
+        self._undo_last_time = 0.0
         self._layout_mode: str | None = None
         self._layout_timeout_id = 0
         self._resize_timeout_id = 0
@@ -127,6 +133,18 @@ class MainWindow(Gtk.ApplicationWindow):
         header.set_title_widget(title_label)
         self.language_dropdown = self._build_language_dropdown()
         header.pack_start(self.language_dropdown)
+
+        self.undo_button = Gtk.Button.new_from_icon_name("edit-undo-symbolic")
+        self.undo_button.set_tooltip_text(_("Undo (Ctrl+Z)"))
+        self.undo_button.set_sensitive(False)
+        self.undo_button.connect("clicked", self._on_undo_clicked)
+        header.pack_end(self.undo_button)
+        self.redo_button = Gtk.Button.new_from_icon_name("edit-redo-symbolic")
+        self.redo_button.set_tooltip_text(_("Redo (Ctrl+Shift+Z)"))
+        self.redo_button.set_sensitive(False)
+        self.redo_button.connect("clicked", self._on_redo_clicked)
+        header.pack_end(self.redo_button)
+
         self.presets_button = self._build_presets_button()
         header.pack_end(self.presets_button)
         self.projects_button = self._build_projects_button()
@@ -159,11 +177,11 @@ class MainWindow(Gtk.ApplicationWindow):
         self.notebook = Gtk.Notebook()
         self.notebook.set_vexpand(True)
         self.notebook.set_hexpand(True)
-        self.notebook.append_page(self._scroll(self._build_styling_page()), Gtk.Label(label=_("Styling")))
-        self.notebook.append_page(self._scroll(self._build_animation_page()), Gtk.Label(label=_("Animation")))
-        self.notebook.append_page(self._scroll(self._build_data_page()), Gtk.Label(label=_("Data")))
-        self.notebook.append_page(self._scroll(self._build_export_page()), Gtk.Label(label=_("Export")))
-        self.notebook.append_page(self._scroll(self._build_function_page()), Gtk.Label(label=_("Function")))
+        self.notebook.append_page(self._build_styling_page(), Gtk.Label(label=_("Styling")))
+        self.notebook.append_page(self._build_animation_page(), Gtk.Label(label=_("Animation")))
+        self.notebook.append_page(self._build_data_page(), Gtk.Label(label=_("Data")))
+        self.notebook.append_page(self._build_export_page(), Gtk.Label(label=_("Export")))
+        self.notebook.append_page(self._build_function_page(), Gtk.Label(label=_("Function")))
         self.controls_column.append(self.notebook)
 
         self.status_label = Gtk.Label(label="", xalign=0.0)
@@ -177,10 +195,20 @@ class MainWindow(Gtk.ApplicationWindow):
         self.content_box.append(self.preview_column)
         self.content_box.append(self.controls_column)
         content.append(self.content_box)
-        root.append(content)
+
+        # Everything below the header bar scrolls as one piece, so the full UI
+        # (preview, controls, all notebook pages) is reachable at any window
+        # size -- including the 700x900 minimum.
+        self.root_scroller = Gtk.ScrolledWindow()
+        self.root_scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.root_scroller.set_hexpand(True)
+        self.root_scroller.set_vexpand(True)
+        self.root_scroller.set_child(content)
+        root.append(self.root_scroller)
 
         self.set_titlebar(header)
         self.set_child(root)
+        self._install_key_controller()
         self.connect("notify::width", self._on_window_metrics_changed)
         self.connect("notify::height", self._on_window_metrics_changed)
         self._install_css()
@@ -197,6 +225,9 @@ class MainWindow(Gtk.ApplicationWindow):
         .ac-preview { background-color: #1a1f2b; border-radius: 8px; }
         .ac-statusbar { padding: 2px 6px; }
         .ac-section-title { font-weight: bold; margin-top: 4px; }
+        .ac-language { min-width: 210px; }
+        .ac-language button { padding-left: 16px; padding-right: 22px; }
+        .ac-language button > box > arrow { margin-left: 12px; }
         """
         provider = Gtk.CssProvider()
         provider.load_from_data(css.encode("utf-8"))
@@ -216,6 +247,8 @@ class MainWindow(Gtk.ApplicationWindow):
         labels = list(config.LANGUAGES.values())
         current = str(self.settings.get("language", "en"))
         dropdown = _dropdown(labels, _index_of(self._language_codes, current))
+        dropdown.set_size_request(210, -1)
+        dropdown.add_css_class("ac-language")
         dropdown.set_tooltip_text(_("Language"))
         dropdown.connect("notify::selected", self._on_language_changed)
         return dropdown
@@ -393,6 +426,30 @@ class MainWindow(Gtk.ApplicationWindow):
         self.value_size_spin = self._spin(6, 40, 1, float(styling.get("value_size", 11)))
         self.value_size_spin.connect("value-changed", self._on_size_changed, "value_size")
         box.append(self._row(_("Value size"), self.value_size_spin))
+        self.subtitle_size_spin = self._spin(
+            6, 40, 1, float(styling.get("subtitle_size", 13)))
+        self.subtitle_size_spin.connect("value-changed", self._on_size_changed,
+                                        "subtitle_size")
+        box.append(self._row(_("Subtitle size"), self.subtitle_size_spin))
+        self.legend_size_spin = self._spin(6, 40, 1, float(styling.get("legend_size", 11)))
+        self.legend_size_spin.connect("value-changed", self._on_size_changed, "legend_size")
+        box.append(self._row(_("Legend size"), self.legend_size_spin))
+
+        title_fonts = [_("Inherit")] + list(config.FONT_FAMILIES)
+        title_font = str(styling.get("title_font_family", ""))
+        title_font_index = 0
+        if title_font and title_font in config.FONT_FAMILIES:
+            title_font_index = config.FONT_FAMILIES.index(title_font) + 1
+        self.title_font_dropdown = _dropdown(title_fonts, title_font_index)
+        self.title_font_dropdown.connect("notify::selected", self._on_title_font_changed)
+        box.append(self._row(_("Title font"), self.title_font_dropdown))
+
+        self.title_bold_switch = Gtk.Switch(active=bool(styling.get("title_bold", True)))
+        self.title_bold_switch.connect("notify::active", self._on_title_bold_toggled)
+        box.append(self._row(_("Bold title"), self.title_bold_switch))
+        self.value_bold_switch = Gtk.Switch(active=bool(styling.get("value_bold", False)))
+        self.value_bold_switch.connect("notify::active", self._on_value_bold_toggled)
+        box.append(self._row(_("Bold value labels"), self.value_bold_switch))
 
         box.append(self._section_label(_("Layout")))
         self.show_values_switch = Gtk.Switch(active=bool(styling.get("show_values", True)))
@@ -452,6 +509,49 @@ class MainWindow(Gtk.ApplicationWindow):
         self.suffix_entry.set_placeholder_text(_("Suffix, e.g. %"))
         self.suffix_entry.connect("changed", self._on_number_affix_changed, "number_suffix")
         box.append(self._row(_("Value suffix"), self.suffix_entry))
+
+        box.append(self._section_label(_("Strokes")))
+        self.slice_stroke_width_spin = self._spin(
+            0.0, 20.0, 0.5, float(styling.get("slice_stroke_width", 1.0)), 1)
+        self.slice_stroke_width_spin.connect(
+            "value-changed", self._on_stroke_width_changed, "slice_stroke_width")
+        box.append(self._row(_("Slice stroke width"), self.slice_stroke_width_spin))
+        self.slice_stroke_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.slice_stroke_button = Gtk.ColorDialogButton.new(Gtk.ColorDialog.new())
+        slice_color = str(styling.get("slice_stroke_color") or "")
+        self.slice_stroke_button.set_rgba(_hex_to_rgba(slice_color or "#101828"))
+        self.slice_stroke_button.set_hexpand(True)
+        self.slice_stroke_button.set_tooltip_text(_("Slice outline color"))
+        self.slice_stroke_button.connect(
+            "notify::rgba", self._on_stroke_color_changed, "slice_stroke_color")
+        reset_slice = Gtk.Button.new_from_icon_name("edit-clear-symbolic")
+        reset_slice.set_tooltip_text(_("Automatic color"))
+        reset_slice.connect("clicked", self._on_stroke_color_reset,
+                            "slice_stroke_color", "slice_stroke_button")
+        self.slice_stroke_row.append(self.slice_stroke_button)
+        self.slice_stroke_row.append(reset_slice)
+        box.append(self._row(_("Slice stroke color"), self.slice_stroke_row))
+
+        self.chart_stroke_width_spin = self._spin(
+            0.0, 20.0, 0.5, float(styling.get("chart_stroke_width", 0.0)), 1)
+        self.chart_stroke_width_spin.connect(
+            "value-changed", self._on_stroke_width_changed, "chart_stroke_width")
+        box.append(self._row(_("Chart outline width"), self.chart_stroke_width_spin))
+        self.chart_stroke_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.chart_stroke_button = Gtk.ColorDialogButton.new(Gtk.ColorDialog.new())
+        chart_color = str(styling.get("chart_stroke_color") or "")
+        self.chart_stroke_button.set_rgba(_hex_to_rgba(chart_color or "#f8fafc"))
+        self.chart_stroke_button.set_hexpand(True)
+        self.chart_stroke_button.set_tooltip_text(_("Whole chart outline color"))
+        self.chart_stroke_button.connect(
+            "notify::rgba", self._on_stroke_color_changed, "chart_stroke_color")
+        reset_chart = Gtk.Button.new_from_icon_name("edit-clear-symbolic")
+        reset_chart.set_tooltip_text(_("Automatic color"))
+        reset_chart.connect("clicked", self._on_stroke_color_reset,
+                            "chart_stroke_color", "chart_stroke_button")
+        self.chart_stroke_row.append(self.chart_stroke_button)
+        self.chart_stroke_row.append(reset_chart)
+        box.append(self._row(_("Chart outline color"), self.chart_stroke_row))
         return box
 
     def _rebuild_styling_items(self) -> None:
@@ -524,6 +624,11 @@ class MainWindow(Gtk.ApplicationWindow):
         self.loop_switch = Gtk.Switch(active=bool(animation.get("loop")))
         self.loop_switch.connect("notify::active", self._on_loop_toggled)
         box.append(self._row(_("Loop playback"), self.loop_switch))
+        self.stagger_spin = self._spin(0.0, 5.0, 0.1, float(animation.get("stagger", 0.0)), 1)
+        self.stagger_spin.set_tooltip_text(
+            _("Delay between consecutive bars or slices"))
+        self.stagger_spin.connect("value-changed", self._on_stagger_changed)
+        box.append(self._row(_("Stagger (s)"), self.stagger_spin))
 
         box.append(self._section_label(_("Pie options")))
         self.pie_direction_dropdown = _dropdown(
@@ -539,6 +644,11 @@ class MainWindow(Gtk.ApplicationWindow):
         self.explode_switch = Gtk.Switch(active=bool(animation.get("explode", True)))
         self.explode_switch.connect("notify::active", self._on_explode_toggled)
         box.append(self._row(_("Explode on finish"), self.explode_switch))
+        self.pie_reveal_dropdown = _dropdown(
+            [_(config.PIE_REVEAL_LABELS[r]) for r in config.PIE_REVEALS],
+            _index_of(list(config.PIE_REVEALS), str(animation.get("pie_reveal", "sweep"))))
+        self.pie_reveal_dropdown.connect("notify::selected", self._on_pie_reveal_changed)
+        box.append(self._row(_("Reveal style"), self.pie_reveal_dropdown))
         return box
 
     # ---------------------------------------------------------------- data page
@@ -557,6 +667,29 @@ class MainWindow(Gtk.ApplicationWindow):
         self.title_entry.connect("changed", self._on_title_changed)
         box.append(self.title_entry)
 
+        # Quick font options for the title, next to the title editor.
+        data_font_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        data_title_fonts = [_("Inherit")] + list(config.FONT_FAMILIES)
+        current_title_font = str(self.settings["styling"].get("title_font_family", ""))
+        data_font_index = 0
+        if current_title_font and current_title_font in config.FONT_FAMILIES:
+            data_font_index = config.FONT_FAMILIES.index(current_title_font) + 1
+        self.data_title_font_dropdown = _dropdown(data_title_fonts, data_font_index)
+        self.data_title_font_dropdown.connect("notify::selected", self._on_title_font_changed)
+        data_font_row.append(self.data_title_font_dropdown)
+        self.data_title_size_spin = self._spin(
+            8, 60, 1, float(self.settings["styling"].get("title_size", 20)))
+        self.data_title_size_spin.connect("value-changed", self._on_size_changed, "title_size")
+        self.data_title_size_spin.set_tooltip_text(_("Title size"))
+        data_font_row.append(self.data_title_size_spin)
+        self.data_title_bold_switch = Gtk.Switch(
+            active=bool(self.settings["styling"].get("title_bold", True)))
+        self.data_title_bold_switch.set_tooltip_text(_("Bold title"))
+        self.data_title_bold_switch.connect("notify::active", self._on_title_bold_toggled)
+        data_font_row.append(self.data_title_bold_switch)
+        self.data_font_row = data_font_row
+        box.append(data_font_row)
+
         self.data_mode_hint = Gtk.Label(
             label=_("Function graphs use the Function tab; data rows are ignored."),
             xalign=0.0)
@@ -569,12 +702,9 @@ class MainWindow(Gtk.ApplicationWindow):
         buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         import_btn = Gtk.Button(label=_("Import CSV / JSON…"))
         import_btn.connect("clicked", self._on_import_data)
-        add_btn = Gtk.Button(label=_("Add item"))
-        add_btn.connect("clicked", self._on_add_item)
         clear_btn = Gtk.Button(label=_("Clear all"))
         clear_btn.connect("clicked", self._on_clear_items)
         buttons.append(import_btn)
-        buttons.append(add_btn)
         buttons.append(clear_btn)
         self.data_items_container.append(buttons)
 
@@ -592,6 +722,12 @@ class MainWindow(Gtk.ApplicationWindow):
         self.items_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self._rebuild_items_editor()
         self.data_items_container.append(self.items_box)
+
+        # "Add item" sits below the rows it appends to.
+        self.add_item_button = Gtk.Button(label=_("Add item"))
+        self.add_item_button.set_halign(Gtk.Align.START)
+        self.add_item_button.connect("clicked", self._on_add_item)
+        self.data_items_container.append(self.add_item_button)
         box.append(self.data_items_container)
 
         self.validation_label = Gtk.Label(label="", xalign=0.0)
@@ -1069,9 +1205,12 @@ class MainWindow(Gtk.ApplicationWindow):
 
         animation = self._animation()
         chart_type = str(animation.get("chart_type", "bar"))
-        self.pie_direction_dropdown.set_sensitive(chart_type in ("pie", "donut"))
-        self.start_angle_spin.set_sensitive(chart_type in ("pie", "donut"))
-        self.explode_switch.set_sensitive(chart_type in ("pie", "donut"))
+        is_pie = chart_type in ("pie", "donut")
+        self.pie_direction_dropdown.set_sensitive(is_pie)
+        self.start_angle_spin.set_sensitive(is_pie)
+        self.explode_switch.set_sensitive(is_pie)
+        if hasattr(self, "pie_reveal_dropdown"):
+            self.pie_reveal_dropdown.set_sensitive(is_pie)
         is_function = chart_type == "function"
         if hasattr(self, "function_box"):
             self.function_box.set_sensitive(is_function)
@@ -1150,9 +1289,106 @@ class MainWindow(Gtk.ApplicationWindow):
             self.export_button.set_sensitive(ok and exporter.ffmpeg_available())
         return ok, hints
 
+    # -------------------------------------------------------------- shortcuts
+
+    def _install_key_controller(self) -> None:
+        if self._key_controller_installed:
+            return
+        controller = Gtk.EventControllerKey()
+        controller.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        controller.connect("key-pressed", self._on_global_key_pressed)
+        self.add_controller(controller)
+        self._key_controller_installed = True
+
+    def _on_global_key_pressed(self, _controller, keyval, _keycode, state) -> bool:
+        control = bool(state & Gdk.ModifierType.CONTROL_MASK)
+        if not control:
+            return False
+        shift = bool(state & Gdk.ModifierType.SHIFT_MASK)
+        if keyval in (Gdk.KEY_z, Gdk.KEY_Z):
+            if shift:
+                self._redo()
+            else:
+                self._undo()
+            return True
+        if keyval in (Gdk.KEY_y, Gdk.KEY_Y):
+            self._redo()
+            return True
+        return False
+
+    # ---------------------------------------------------------------- undo/redo
+
+    def _on_undo_clicked(self, _button=None) -> None:
+        self._undo()
+
+    def _on_redo_clicked(self, _button=None) -> None:
+        self._redo()
+
+    def _update_undo_buttons(self) -> None:
+        if hasattr(self, "undo_button"):
+            self.undo_button.set_sensitive(bool(self._undo_stack))
+            self.redo_button.set_sensitive(bool(self._redo_stack))
+
+    def _record_undo(self) -> None:
+        """Remember the settings state before the change that is being saved."""
+
+        if self._undo_suppressed:
+            return
+        current = copy.deepcopy(self.settings)
+        if current == self._undo_snapshot:
+            return
+        now = time.monotonic()
+        # Coalesce rapid edits (typing, dragging a spin button) into one step.
+        if not (self._undo_stack and now - self._undo_last_time < 0.8):
+            self._undo_stack.append(self._undo_snapshot)
+            if len(self._undo_stack) > 60:
+                del self._undo_stack[0]
+        self._undo_snapshot = current
+        self._undo_last_time = now
+        self._redo_stack.clear()
+        self._update_undo_buttons()
+
+    def _undo(self) -> None:
+        if not self._undo_stack:
+            return
+        current = copy.deepcopy(self.settings)
+        snapshot = self._undo_stack.pop()
+        self._redo_stack.append(current)
+        self._apply_history_snapshot(snapshot)
+        self._set_status(_("Undone"))
+
+    def _redo(self) -> None:
+        if not self._redo_stack:
+            return
+        current = copy.deepcopy(self.settings)
+        snapshot = self._redo_stack.pop()
+        self._undo_stack.append(current)
+        self._apply_history_snapshot(snapshot)
+        self._set_status(_("Redone"))
+
+    def _apply_history_snapshot(self, snapshot: dict) -> None:
+        page = self.notebook.get_current_page() if hasattr(self, "notebook") else 0
+        self._undo_suppressed = True
+        try:
+            self.settings.clear()
+            self.settings.update(copy.deepcopy(snapshot))
+            self._undo_snapshot = copy.deepcopy(self.settings)
+            self._undo_last_time = 0.0
+            self._rebuild_ui()
+            if hasattr(self, "notebook") and page >= 0:
+                self.notebook.set_current_page(
+                    min(page, max(0, self.notebook.get_n_pages() - 1)))
+        finally:
+            self._undo_suppressed = False
+        self._update_undo_buttons()
+        self._update_validation()
+        self._save_now()
+        self._schedule_preview(delay_ms=80)
+
     # --------------------------------------------------------------- settings
 
     def _schedule_save(self) -> None:
+        self._record_undo()
         if self._save_timeout_id:
             GLib.source_remove(self._save_timeout_id)
         self._save_timeout_id = GLib.timeout_add(600, self._save_from_timeout)
@@ -1264,6 +1500,38 @@ class MainWindow(Gtk.ApplicationWindow):
             self.settings["styling"]["theme"] = config.THEMES[index]
             self._on_style_changed()
 
+    def _on_title_font_changed(self, dropdown: Gtk.DropDown, _pspec) -> None:
+        index = dropdown.get_selected()
+        if index <= 0:
+            self.settings["styling"]["title_font_family"] = ""
+        elif index - 1 < len(config.FONT_FAMILIES):
+            self.settings["styling"]["title_font_family"] = config.FONT_FAMILIES[index - 1]
+        self._on_style_changed()
+
+    def _on_title_bold_toggled(self, switch: Gtk.Switch, _pspec) -> None:
+        self.settings["styling"]["title_bold"] = switch.get_active()
+        self._on_style_changed()
+
+    def _on_value_bold_toggled(self, switch: Gtk.Switch, _pspec) -> None:
+        self.settings["styling"]["value_bold"] = switch.get_active()
+        self._on_style_changed()
+
+    def _on_stroke_width_changed(self, spin: Gtk.SpinButton, key: str) -> None:
+        self.settings["styling"][key] = max(0.0, float(spin.get_value()))
+        self._on_style_changed()
+
+    def _on_stroke_color_changed(self, button: Gtk.ColorDialogButton, _pspec,
+                                 key: str) -> None:
+        self.settings["styling"][key] = _rgba_to_hex(button.get_rgba())
+        self._on_style_changed()
+
+    def _on_stroke_color_reset(self, _button, key: str, attr: str) -> None:
+        self.settings["styling"][key] = ""
+        widget = getattr(self, attr, None)
+        if widget is not None:
+            widget.set_rgba(_hex_to_rgba("#101828"))
+        self._on_style_changed()
+
     # animation callbacks
 
     def _on_chart_type_changed(self, dropdown: Gtk.DropDown, _pspec) -> None:
@@ -1306,6 +1574,16 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def _on_explode_toggled(self, switch: Gtk.Switch, _pspec) -> None:
         self.settings["animation"]["explode"] = switch.get_active()
+        self._on_animation_changed()
+
+    def _on_pie_reveal_changed(self, dropdown: Gtk.DropDown, _pspec) -> None:
+        index = dropdown.get_selected()
+        if 0 <= index < len(config.PIE_REVEALS):
+            self.settings["animation"]["pie_reveal"] = config.PIE_REVEALS[index]
+            self._on_animation_changed()
+
+    def _on_stagger_changed(self, spin: Gtk.SpinButton) -> None:
+        self.settings["animation"]["stagger"] = max(0.0, float(spin.get_value()))
         self._on_animation_changed()
 
     # data callbacks

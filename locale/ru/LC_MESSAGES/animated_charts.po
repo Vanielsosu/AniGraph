@@ -643,3 +643,81 @@ msgstr "Системная"
 
 msgid "Function graph"
 msgstr "График функции"
+
+msgid "Automatic color"
+msgstr "Автоматический цвет"
+
+msgid "Bold title"
+msgstr "Жирный заголовок"
+
+msgid "Bold value labels"
+msgstr "Жирные значения"
+
+msgid "Chart outline color"
+msgstr "Цвет контура диаграммы"
+
+msgid "Chart outline width"
+msgstr "Толщина контура диаграммы"
+
+msgid "Delay between consecutive bars or slices"
+msgstr "Задержка между столбцами или секторами"
+
+msgid "Inherit"
+msgstr "Как у основного"
+
+msgid "Legend size"
+msgstr "Размер легенды"
+
+msgid "Redo (Ctrl+Shift+Z)"
+msgstr "Повторить (Ctrl+Shift+Z)"
+
+msgid "Redone"
+msgstr "Повторено"
+
+msgid "Reveal style"
+msgstr "Стиль появления"
+
+msgid "Slice outline color"
+msgstr "Цвет обводки секторов"
+
+msgid "Slice stroke color"
+msgstr "Цвет обводки сектора"
+
+msgid "Slice stroke width"
+msgstr "Толщина обводки сектора"
+
+msgid "Stagger (s)"
+msgstr "Задержка (с)"
+
+msgid "Strokes"
+msgstr "Обводки"
+
+msgid "Subtitle size"
+msgstr "Размер подзаголовка"
+
+msgid "Title font"
+msgstr "Шрифт заголовка"
+
+msgid "Undo (Ctrl+Z)"
+msgstr "Отменить (Ctrl+Z)"
+
+msgid "Undone"
+msgstr "Отменено"
+
+msgid "Whole chart outline color"
+msgstr "Цвет контура всей диаграммы"
+
+msgid "Elastic"
+msgstr "Упругая"
+
+msgid "Spring"
+msgstr "Пружинная"
+
+msgid "Back (overshoot)"
+msgstr "Обратная (с проскоком)"
+
+msgid "Sweep (rotate in)"
+msgstr "Разворот по кругу"
+
+msgid "Grow from center"
+msgstr "Рост из центра"

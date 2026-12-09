@@ -22,7 +22,7 @@ import threading
 import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
-from matplotlib.patches import Wedge
+from matplotlib.patches import Circle, Patch, Wedge
 from matplotlib.ticker import FuncFormatter
 
 from . import formatting, functions, palettes
@@ -45,6 +45,22 @@ def _ease(name: str, t: float) -> float:
         return 3.0 * t * t - 2.0 * t * t * t
     if name == "cubic":
         return t ** 3
+    if name in ("elastic", "spring", "back"):
+        if t <= 0.0:
+            return 0.0
+        if t >= 1.0:
+            return 1.0
+        if name == "elastic":
+            # classic ease-out elastic: a few decaying overshoots
+            c4 = (2.0 * math.pi) / 3.0
+            return math.pow(2.0, -10.0 * t) * math.sin((t * 10.0 - 0.75) * c4) + 1.0
+        if name == "spring":
+            # damped spring settling on 1, with a couple of small bounces
+            return 1.0 - math.exp(-5.5 * t) * math.cos(11.0 * t)
+        # back easing: overshoot first, then settle
+        c1 = 1.70158
+        c3 = c1 + 1.0
+        return 1.0 + c3 * (t - 1.0) ** 3 + c1 * (t - 1.0) ** 2
     if name == "bounce":
         n1, d1 = 7.5625, 2.75
         if t < 1 / d1:
@@ -101,6 +117,40 @@ def raw_progress(frame: int, animation: dict) -> float:
     return min(1.0, max(0.0, float(frame)) / FPS / duration)
 
 
+def _stagger_seconds(animation: dict) -> float:
+    """Configured delay between two consecutive elements (0 = all together)."""
+
+    try:
+        value = float(animation.get("stagger", 0.0))
+    except (TypeError, ValueError):
+        return 0.0
+    return max(0.0, min(5.0, value))
+
+
+def element_progress(progress: float, index: int, count: int,
+                     animation: dict) -> float:
+    """Progress of element ``index`` when elements start one after another.
+
+    ``progress`` is the global eased progress.  With a stagger delay of ``d``
+    seconds every element starts ``d`` seconds after the previous one, so the
+    individual element curves still fit into the configured duration (the last
+    elements animate faster instead of extending the clip).
+    """
+
+    if count <= 1:
+        return progress
+    stagger = _stagger_seconds(animation)
+    if stagger <= 0.0:
+        return progress
+    duration = max(_duration(animation), 0.1)
+    # Never spend more than 95% of the animation on the delays.
+    stagger = min(stagger, duration * 0.95 / (count - 1))
+    offset = index * stagger / duration
+    span = max(0.05, 1.0 - (count - 1) * stagger / duration)
+    local = (float(progress) - offset) / span
+    return max(0.0, min(1.0, local))
+
+
 # ---------------------------------------------------------------- helpers
 
 def _value_text(value: float, style: dict) -> str:
@@ -116,6 +166,21 @@ def _font_family(style: dict) -> str:
     if not family or family.lower() == "system":
         return "DejaVu Sans"
     return family
+
+
+def _title_font_family(style: dict) -> str:
+    """Title font family override (empty setting = inherit the base family)."""
+
+    override = str(style.get("title_font_family") or "").strip()
+    if not override:
+        return _font_family(style)
+    if override.lower() == "system":
+        return "DejaVu Sans"
+    return override
+
+
+def _value_weight(style: dict) -> str:
+    return "bold" if bool(style.get("value_bold", False)) else "normal"
 
 
 def _safe_float(value, default: float) -> float:
@@ -152,7 +217,8 @@ def _legend(ax, style: dict, handles, labels, ncol: int = 1,
         "bottom": dict(bbox_to_anchor=(0.5, -0.10), loc="upper center"),
         "top": dict(bbox_to_anchor=(0.5, 1.02), loc="lower center"),
     }
-    fontsize = max(6.0, _font_size(style.get("label_size", 12), scale, 6.0) * 0.9)
+    legend_base = style.get("legend_size", style.get("label_size", 12))
+    fontsize = max(6.0, _font_size(legend_base, scale, 6.0) * 0.9)
     kwargs = dict(
         handles=handles,
         labels=labels,
@@ -284,7 +350,8 @@ def _title(ax, data, style: dict, scale: float, alpha: float = 1.0,
             title,
             fontsize=_font_size(style.get("title_size", 20), scale),
             color=style.get("fg", "#ffffff"),
-            fontfamily=_font_family(style),
+            fontfamily=_title_font_family(style),
+            fontweight="bold" if bool(style.get("title_bold", True)) else "normal",
             pad=26 if has_subtitle else 14,
             alpha=alpha,
         )
@@ -298,7 +365,7 @@ def _subtitle(ax, style: dict, scale: float) -> None:
         subtitle,
         xy=(0.5, 1.0), xycoords="axes fraction", xytext=(0, 6),
         textcoords="offset points", ha="center", va="bottom",
-        fontsize=_font_size(style.get("label_size", 12), scale, 6.0),
+        fontsize=_font_size(style.get("subtitle_size", 13), scale, 6.0),
         color=style.get("muted", "#9ca3af"), fontfamily=_font_family(style),
     )
 
@@ -322,7 +389,8 @@ def _draw_bar(ax, data, style, animation, progress, scale) -> None:
     labels = [item.label for item in data.items]
     values = [max(0.0, float(item.value)) for item in data.items]
     positions = np.arange(len(values))
-    heights = [value * progress for value in values]
+    heights = [value * element_progress(progress, index, len(values), animation)
+               for index, value in enumerate(values)]
     bars = ax.bar(positions, heights, color=colors, width=0.62, zorder=3)
     ax.set_xticks(positions)
     ax.set_xticklabels(labels, rotation=0)
@@ -340,9 +408,18 @@ def _draw_bar(ax, data, style, animation, progress, scale) -> None:
             padding=3,
             fontsize=_font_size(style.get("value_size", 11), scale),
             color=fg,
+            fontweight=_value_weight(style),
             alpha=alpha,
         )
-    _legend(ax, style, bars, labels, ncol=min(3, max(1, len(labels))), scale=scale)
+    _legend(ax, style, bars, labels, ncol=_side_legend_ncol(style, labels), scale=scale)
+
+
+def _side_legend_ncol(style: dict, labels) -> int:
+    """Side legends stack vertically; top/bottom legends use columns."""
+
+    if str(style.get("legend_position", "right")) in ("left", "right"):
+        return 1
+    return min(3, max(1, len(labels)))
 
 
 def _draw_barh(ax, data, style, animation, progress, scale) -> None:
@@ -350,7 +427,8 @@ def _draw_barh(ax, data, style, animation, progress, scale) -> None:
     labels = [item.label for item in data.items]
     values = [max(0.0, float(item.value)) for item in data.items]
     positions = np.arange(len(values))
-    widths = [value * progress for value in values]
+    widths = [value * element_progress(progress, index, len(values), animation)
+              for index, value in enumerate(values)]
     bars = ax.barh(positions, widths, color=colors, height=0.62, zorder=3)
     ax.set_yticks(positions)
     ax.set_yticklabels(labels)
@@ -370,9 +448,11 @@ def _draw_barh(ax, data, style, animation, progress, scale) -> None:
             padding=3,
             fontsize=_font_size(style.get("value_size", 11), scale),
             color=fg,
+            fontweight=_value_weight(style),
             alpha=alpha,
         )
-    _legend(ax, style, bars, labels, ncol=1, scale=scale)
+    _legend(ax, style, bars, labels, ncol=_side_legend_ncol(style, labels),
+            scale=scale)
 
 
 def _draw_line(ax, data, style, animation, progress, scale) -> None:
@@ -413,8 +493,9 @@ def _draw_line(ax, data, style, animation, progress, scale) -> None:
             ax.annotate(_value_text(value, style), (x, y), textcoords="offset points",
                         xytext=(0, 10), ha="center",
                         fontsize=_font_size(style.get("value_size", 11), scale),
-                        color=fg, alpha=alpha)
-    _legend(ax, style, [line], [labels[0]] if labels else [], scale=scale)
+                        color=fg, fontweight=_value_weight(style), alpha=alpha)
+    _legend(ax, style, [line], [labels[0]] if labels else [],
+            ncol=_side_legend_ncol(style, labels), scale=scale)
 
 
 def _tick_formatter(style: dict):
@@ -553,15 +634,35 @@ def _draw_function(ax, data, style, animation, func: dict, progress: float,
     if bool(func.get("markers_enabled", True)):
         _draw_function_markers(ax, func, style, expressions[0], x_min, x_max,
                                samples, scale)
-    _legend(ax, style, handles, labels, ncol=min(3, max(1, len(labels))), scale=scale)
+    _legend(ax, style, handles, labels, ncol=_side_legend_ncol(style, labels),
+            scale=scale)
 
 
-def _pie_geometry(animation: dict, progress: float):
-    start = float(animation.get("start_angle", 90.0))
-    sweep = 360.0 * progress
+def _pie_reveal(animation: dict) -> str:
+    mode = str(animation.get("pie_reveal", "sweep"))
+    return mode if mode in ("sweep", "grow") else "sweep"
+
+
+def _pie_geometry(animation: dict) -> tuple[float, float]:
+    start = _safe_float(animation.get("start_angle", 90.0), 90.0)
     direction = str(animation.get("pie_direction", "cw"))
-    delta = -sweep if direction == "cw" else sweep
-    return start, delta
+    return start, (-1.0 if direction == "cw" else 1.0)
+
+
+def _stroke_settings(style: dict) -> tuple[str, float]:
+    """Resolved slice edge color/width; an empty color means "automatic"."""
+
+    width = max(0.0, _safe_float(style.get("slice_stroke_width"), 1.0))
+    color = str(style.get("slice_stroke_color") or "").strip()
+    transparent = bool(style.get("background_transparent", False))
+    if width <= 0.0:
+        return "none", 0.0
+    if color:
+        return color, width
+    if transparent:
+        # Nothing to separate the slices against on a transparent canvas.
+        return "none", 0.0
+    return str(style.get("background") or "none"), width
 
 
 def _draw_pie(ax, data, style, animation, progress, scale, donut: bool) -> None:
@@ -571,11 +672,12 @@ def _draw_pie(ax, data, style, animation, progress, scale, donut: bool) -> None:
     if total <= 0.0:
         total = 1.0
     fg = style.get("fg", "#ffffff")
-    transparent = bool(style.get("background_transparent", False))
-    edge = "none" if transparent else (style.get("background") or "none")
-    start, delta = _pie_geometry(animation, progress)
-    sign = -1.0 if delta < 0 else 1.0
+    edge, edge_width = _stroke_settings(style)
+    edge_width *= max(1.0, float(scale))
+    start, sign = _pie_geometry(animation)
     progress = max(0.0, min(1.0, float(progress)))
+    reveal = _pie_reveal(animation)
+    count = len(values)
     # "Explode on finish": the slices push out smoothly over the last 20%.
     explode_amount = 0.0
     if bool(animation.get("explode", False)) and progress > 0.8:
@@ -583,35 +685,50 @@ def _draw_pie(ax, data, style, animation, progress, scale, donut: bool) -> None:
         explode_amount = 0.07 * (tail * tail * (3.0 - 2.0 * tail))
 
     wedges: list[Wedge] = []
+    handles: list[Patch] = []
     labels: list[str] = []
-    angle = start
-    for value, item, color in zip(values, data.items, colors):
-        span = 360.0 * (value / total) * progress if total > 0 else 0.0
-        if span > 1e-4:
-            a0 = angle
-            a1 = angle + sign * min(span, 360.0)
-            # ``Wedge`` always sweeps counterclockwise from theta1 to theta2;
-            # passing theta2 < theta1 makes it take the long way round, so a
-            # clockwise sector (a1 < a0) must be given as (a1, a0).
-            theta1, theta2 = (a1, a0) if sign < 0 else (a0, a1)
-            mid = math.radians(angle + sign * span / 2.0)
-            centre = (math.cos(mid) * explode_amount,
-                      math.sin(mid) * explode_amount)
-            wedge = Wedge(
-                centre,
-                1.0,
-                theta1,
-                theta2,
-                width=0.42 if donut else None,
-                facecolor=color,
-                edgecolor=edge,
-                linewidth=1.0 if donut else 0.6,
-                zorder=3,
-            )
-            ax.add_patch(wedge)
-            wedges.append(wedge)
-            labels.append(item.label)
-        angle += sign * 360.0 * (value / total) * progress
+    label_spans: list[tuple[float, float, float, float, float]] = []
+    cumulative = 0.0
+    for index, (value, item, color) in enumerate(zip(values, data.items, colors)):
+        fraction = value / total if total > 0 else 0.0
+        a0 = start + sign * 360.0 * cumulative
+        cumulative += fraction
+        if value <= 0.0:
+            continue
+        local = element_progress(progress, index, count, animation)
+        if reveal == "grow":
+            # The full circle is there from the start; each slice grows out of
+            # its own center.
+            visible_span = 360.0 * fraction
+            radius = local
+        else:
+            visible_span = 360.0 * fraction * local
+            radius = 1.0
+        if visible_span <= 1e-4 or radius <= 1e-4:
+            continue
+        mid = math.radians(a0 + sign * visible_span / 2.0)
+        centre = (math.cos(mid) * explode_amount, math.sin(mid) * explode_amount)
+        if sign < 0:
+            theta1, theta2 = a0 - visible_span, a0
+        else:
+            theta1, theta2 = a0, a0 + visible_span
+        wedge = Wedge(
+            centre,
+            radius,
+            theta1,
+            theta2,
+            width=(0.42 * radius) if donut else None,
+            facecolor=color,
+            edgecolor=edge,
+            linewidth=edge_width,
+            zorder=3,
+        )
+        ax.add_patch(wedge)
+        wedges.append(wedge)
+        handles.append(Patch(facecolor=color, edgecolor=edge,
+                             linewidth=edge_width))
+        labels.append(item.label)
+        label_spans.append((mid, visible_span, value, local, radius))
 
     # Keep the limits fixed for the whole animation: growing them only when the
     # explode tween starts would visibly shrink the pie at the end.
@@ -621,33 +738,49 @@ def _draw_pie(ax, data, style, animation, progress, scale, donut: bool) -> None:
     ax.set_aspect("equal")
     ax.set_axis_off()
 
+    # Optional stroke around the whole chart (outer circle + the donut hole).
+    # It only appears once the slices fill the ring so a growing pie never has
+    # a hollow full-size outline floating around it.
+    chart_width = max(0.0, _safe_float(style.get("chart_stroke_width"), 0.0))
+    if chart_width > 0.0 and progress > 0.995:
+        chart_color = str(style.get("chart_stroke_color") or "").strip() or fg
+        chart_width = chart_width * max(1.0, float(scale))
+        outer_radius = 1.0 + explode_amount
+        ax.add_patch(Circle((0.0, 0.0), outer_radius, fill=False,
+                            edgecolor=chart_color, linewidth=chart_width,
+                            zorder=4))
+        if donut:
+            ax.add_patch(Circle((0.0, 0.0), 0.58 + explode_amount, fill=False,
+                                edgecolor=chart_color, linewidth=chart_width,
+                                zorder=4))
+
     if style.get("show_values", True) and progress > 0.2:
         alpha = max(0.0, min(1.0, (progress - 0.2) / 0.8))
-        angle = start
-        for value in values:
-            span = 360.0 * (value / total) * progress
+        radius = 0.79 if donut else 0.70
+        for mid, visible_span, value, local, element_radius in label_spans:
             # Tiny slices get no inline label: on a pie it would overlap the
             # neighbouring values and the slice border.
-            if value > 0 and span >= 8.0:
-                mid = math.radians(angle + sign * span / 2.0)
-                radius = 0.79 if donut else 0.70
-                ax.text(
-                    radius * math.cos(mid),
-                    radius * math.sin(mid),
-                    _value_text(value, style),
-                    ha="center",
-                    va="center",
-                    fontsize=_font_size(style.get("value_size", 11), scale),
-                    color=fg,
-                    alpha=alpha,
-                )
-            angle += sign * span
+            if local < 0.45 or visible_span < 8.0:
+                continue
+            label_radius = radius * min(1.0, element_radius)
+            ax.text(
+                label_radius * math.cos(mid),
+                label_radius * math.sin(mid),
+                _value_text(value, style),
+                ha="center",
+                va="center",
+                fontsize=_font_size(style.get("value_size", 11), scale),
+                color=fg,
+                fontweight=_value_weight(style),
+                alpha=alpha,
+            )
 
     legend_style = style
-    if _pie_legend_position(style, ax.figure) != str(style.get("legend_position", "right")):
-        legend_style = dict(style, legend_position=_pie_legend_position(style, ax.figure))
+    position = _pie_legend_position(style, ax.figure)
+    if position != str(style.get("legend_position", "right")):
+        legend_style = dict(style, legend_position=position)
     ncol = 2 if str(legend_style.get("legend_position", "right")) == "bottom" else 1
-    _legend(ax, legend_style, wedges, labels, ncol=ncol, scale=scale)
+    _legend(ax, legend_style, handles, labels, ncol=ncol, scale=scale)
 
 
 # ---------------------------------------------------------------- public API

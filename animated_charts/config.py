@@ -32,7 +32,8 @@ CHART_TYPE_LABELS = {
     "function": "Function graph",
 }
 
-EASINGS = ("linear", "ease_in", "ease_out", "ease_in_out", "cubic", "bounce")
+EASINGS = ("linear", "ease_in", "ease_out", "ease_in_out", "cubic", "bounce",
+           "elastic", "spring", "back")
 EASING_LABELS = {
     "linear": "Linear",
     "ease_in": "Ease in",
@@ -40,7 +41,12 @@ EASING_LABELS = {
     "ease_in_out": "Ease in-out",
     "cubic": "Cubic",
     "bounce": "Bounce",
+    "elastic": "Elastic",
+    "spring": "Spring",
+    "back": "Back (overshoot)",
 }
+#: Easings that intentionally overshoot or wobble around their target value.
+OVERSHOOT_EASINGS = ("bounce", "elastic", "spring", "back")
 
 LEGEND_POSITIONS = ("right", "bottom", "top", "left")
 LEGEND_POSITION_LABELS = {
@@ -52,6 +58,9 @@ LEGEND_POSITION_LABELS = {
 
 PIE_DIRECTIONS = ("cw", "ccw")
 PIE_DIRECTION_LABELS = {"cw": "Clockwise", "ccw": "Counter-clockwise"}
+
+PIE_REVEALS = ("sweep", "grow")
+PIE_REVEAL_LABELS = {"sweep": "Sweep (rotate in)", "grow": "Grow from center"}
 
 THEMES = ("system", "light", "dark")
 THEME_LABELS = {"system": "System", "light": "Light", "dark": "Dark"}
@@ -96,9 +105,14 @@ DEFAULT_STYLING: dict = {
     "background_transparent": False,
     "background": "#101828",
     "font_family": "System",
+    "title_font_family": "",  # empty = inherit the base font family
     "title_size": 20,
+    "title_bold": True,
+    "subtitle_size": 13,
     "label_size": 12,
     "value_size": 11,
+    "value_bold": False,
+    "legend_size": 11,
     "show_values": True,
     "show_legend": True,
     "legend_position": "right",
@@ -109,6 +123,12 @@ DEFAULT_STYLING: dict = {
     "number_decimals": None,  # None = compact (``%g``), otherwise 0..4
     "number_prefix": "",
     "number_suffix": "",
+    # Pie/donut strokes: a stroke around every slice and one around the whole
+    # chart (outer circle + the donut hole).  Empty color = automatic.
+    "slice_stroke_width": 1.0,
+    "slice_stroke_color": "",
+    "chart_stroke_width": 0.0,
+    "chart_stroke_color": "",
 }
 
 DEFAULT_ANIMATION: dict = {
@@ -118,8 +138,11 @@ DEFAULT_ANIMATION: dict = {
     "hold": 1.0,
     "loop": False,
     "pie_direction": "cw",
+    "pie_reveal": "sweep",
     "start_angle": 90.0,
     "explode": True,
+    # Delay (seconds) before the next bar / slice starts animating.
+    "stagger": 0.0,
 }
 
 DEFAULT_FUNCTION: dict = {

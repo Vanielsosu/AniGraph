@@ -183,6 +183,13 @@ def resolve_style(styling: dict) -> dict:
         except (TypeError, ValueError):
             return default
 
+    def _float(key: object, default: float) -> float:
+        try:
+            value = float(key)
+        except (TypeError, ValueError):
+            return default
+        return value if value == value else default  # NaN guard
+
     # Sparse per-index list: entry i is the override hex for item i or ""
     # when the item uses its palette color. Keeps indices intact so that
     # item_colors(items, resolved_style) maps overrides to the right items.
@@ -200,9 +207,14 @@ def resolve_style(styling: dict) -> dict:
         "grid": theme["grid"],
         "surface": theme["surface"],
         "font_family": str(styling.get("font_family") or DEFAULT_FONT_FAMILY),
+        "title_font_family": str(styling.get("title_font_family") or ""),
         "title_size": _size("title_size", 20),
+        "title_bold": bool(styling.get("title_bold", True)),
+        "subtitle_size": _size("subtitle_size", 13),
         "label_size": _size("label_size", 12),
         "value_size": _size("value_size", 11),
+        "value_bold": bool(styling.get("value_bold", False)),
+        "legend_size": _size("legend_size", 11),
         "show_values": bool(styling.get("show_values", True)),
         "show_legend": bool(styling.get("show_legend", True)),
         "legend_position": legend_position,
@@ -215,6 +227,10 @@ def resolve_style(styling: dict) -> dict:
             styling.get("number_decimals")),
         "number_prefix": str(styling.get("number_prefix") or ""),
         "number_suffix": str(styling.get("number_suffix") or ""),
+        "slice_stroke_width": _float(styling.get("slice_stroke_width"), 1.0),
+        "slice_stroke_color": str(styling.get("slice_stroke_color") or ""),
+        "chart_stroke_width": _float(styling.get("chart_stroke_width"), 0.0),
+        "chart_stroke_color": str(styling.get("chart_stroke_color") or ""),
     }
 
 
