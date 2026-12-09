@@ -28,8 +28,14 @@ from .i18n import _  # noqa: E402
 
 PREVIEW_WIDTH = 960
 PREVIEW_HEIGHT = 540
+PREVIEW_MAX_WIDTH = 1280
+PREVIEW_MAX_HEIGHT = 1280
 PREVIEW_DEBOUNCE_MS = 400
 PLAYBACK_INTERVAL_MS = 33
+RESIZE_DEBOUNCE_MS = 220
+#: Window width from which the preview moves next to the notebook instead of
+#: stacking above it (the UI is usable at the bare 700x900 minimum either way).
+WIDE_LAYOUT_MIN_WIDTH = 1280
 
 
 def _hex_to_rgba(value: str) -> Gdk.RGBA:
@@ -89,8 +95,16 @@ class MainWindow(Gtk.ApplicationWindow):
         self._suppress_language = False
         self._marker_pick_mode = False
         self._batch_state: dict | None = None
+        self._layout_mode: str | None = None
+        self._layout_timeout_id = 0
+        self._resize_timeout_id = 0
+        self._last_preview_size = (PREVIEW_WIDTH, PREVIEW_HEIGHT)
         self._install_system_theme_watch()
         self._build_ui()
+        # Start in the stacked layout; the notify::width/height handlers switch
+        # to side-by-side as soon as a wide window is allocated.
+        self._layout_mode = "stacked"
+        self._set_layout_mode("stacked")
         self.connect("close-request", self._on_close_request)
         self._check_ffmpeg(initial=True)
         self._schedule_preview(delay_ms=250)
@@ -131,9 +145,17 @@ class MainWindow(Gtk.ApplicationWindow):
         content.set_margin_bottom(4)
         content.set_margin_start(8)
         content.set_margin_end(8)
-        content.append(self._build_preview_area())
-        content.append(self._build_playback_bar())
 
+        # Preview and controls live in separate columns so the window can stack
+        # them vertically (tall/narrow) or put them side by side (16:9 screens).
+        self.preview_column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.preview_column.set_hexpand(True)
+        self.preview_column.append(self._build_preview_area())
+        self.preview_column.append(self._build_playback_bar())
+
+        self.controls_column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.controls_column.set_vexpand(True)
+        self.controls_column.set_hexpand(True)
         self.notebook = Gtk.Notebook()
         self.notebook.set_vexpand(True)
         self.notebook.set_hexpand(True)
@@ -142,16 +164,25 @@ class MainWindow(Gtk.ApplicationWindow):
         self.notebook.append_page(self._scroll(self._build_data_page()), Gtk.Label(label=_("Data")))
         self.notebook.append_page(self._scroll(self._build_export_page()), Gtk.Label(label=_("Export")))
         self.notebook.append_page(self._scroll(self._build_function_page()), Gtk.Label(label=_("Function")))
-        content.append(self.notebook)
+        self.controls_column.append(self.notebook)
 
         self.status_label = Gtk.Label(label="", xalign=0.0)
         self.status_label.add_css_class("dim-label")
         self.status_label.set_margin_start(4)
-        content.append(self.status_label)
+        self.controls_column.append(self.status_label)
+
+        self.content_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.content_box.set_vexpand(True)
+        self.content_box.set_hexpand(True)
+        self.content_box.append(self.preview_column)
+        self.content_box.append(self.controls_column)
+        content.append(self.content_box)
         root.append(content)
 
         self.set_titlebar(header)
         self.set_child(root)
+        self.connect("notify::width", self._on_window_metrics_changed)
+        self.connect("notify::height", self._on_window_metrics_changed)
         self._install_css()
         self._install_drop_target()
         self._update_validation()
@@ -245,7 +276,8 @@ class MainWindow(Gtk.ApplicationWindow):
         self.picture.set_content_fit(Gtk.ContentFit.CONTAIN)
         self.picture.set_can_shrink(True)
         self.picture.add_css_class("ac-preview")
-        self.picture.set_size_request(320, 240)
+        self.picture.set_hexpand(True)
+        self.picture.set_vexpand(True)
 
         self.placeholder_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.placeholder_box.set_halign(Gtk.Align.CENTER)
@@ -262,13 +294,24 @@ class MainWindow(Gtk.ApplicationWindow):
         click.connect("pressed", self._on_preview_clicked)
         self.picture.add_controller(click)
 
-        overlay = Gtk.Overlay()
-        overlay.set_child(self.picture)
-        overlay.add_overlay(self.placeholder_box)
-        overlay.set_vexpand(True)
+        self.preview_overlay = Gtk.Overlay()
+        self.preview_overlay.set_child(self.picture)
+        self.preview_overlay.add_overlay(self.placeholder_box)
+        self.preview_overlay.set_hexpand(True)
+        self.preview_overlay.set_vexpand(True)
+        self.preview_overlay.connect("notify::width", self._on_preview_allocation_changed)
+        self.preview_overlay.connect("notify::height", self._on_preview_allocation_changed)
+
+        # Keep the preview at the output aspect ratio at every window size.
+        self.aspect_frame = Gtk.AspectFrame()
+        self.aspect_frame.set_obey_child(False)
+        self.aspect_frame.set_ratio(self._preview_aspect())
+        self.aspect_frame.set_child(self.preview_overlay)
+        self.aspect_frame.set_hexpand(True)
+        self.aspect_frame.set_vexpand(True)
 
         frame = Gtk.Frame()
-        frame.set_child(overlay)
+        frame.set_child(self.aspect_frame)
         frame.set_vexpand(True)
         frame.set_size_request(-1, 300)
         return frame
@@ -732,6 +775,102 @@ class MainWindow(Gtk.ApplicationWindow):
 
     # --------------------------------------------------------------- preview
 
+    def _output_size(self) -> tuple[int, int]:
+        export = self.settings.get("export") or {}
+        try:
+            width = max(16, int(export.get("width", 1280)))
+            height = max(16, int(export.get("height", 720)))
+        except (TypeError, ValueError):
+            width, height = 1280, 720
+        return width, height
+
+    def _preview_aspect(self) -> float:
+        width, height = self._output_size()
+        return width / float(height) if height else 16.0 / 9.0
+
+    def _preview_render_size(self) -> tuple[int, int]:
+        """Rendered pixel size for the live preview; follows the widget size."""
+
+        width, height = PREVIEW_WIDTH, PREVIEW_HEIGHT
+        overlay = getattr(self, "preview_overlay", None)
+        if overlay is not None:
+            alloc_w = overlay.get_width()
+            alloc_h = overlay.get_height()
+            if alloc_w >= 160 and alloc_h >= 90:
+                width, height = alloc_w, alloc_h
+        aspect = self._preview_aspect()
+        if width / float(height) > aspect:
+            width = max(160, int(round(height * aspect)))
+        else:
+            height = max(90, int(round(width / aspect)))
+        scale = min(1.0, PREVIEW_MAX_WIDTH / float(width),
+                    PREVIEW_MAX_HEIGHT / float(height))
+        if scale < 1.0:
+            width = int(round(width * scale))
+            height = int(round(height * scale))
+        return max(160, (width // 2) * 2), max(90, (height // 2) * 2)
+
+    def _sync_preview_aspect(self) -> None:
+        if hasattr(self, "aspect_frame"):
+            self.aspect_frame.set_ratio(self._preview_aspect())
+        if not self._closing:
+            self._schedule_preview(delay_ms=150)
+
+    def _on_preview_allocation_changed(self, *_args) -> None:
+        if self._closing:
+            return
+        if self._resize_timeout_id:
+            GLib.source_remove(self._resize_timeout_id)
+        self._resize_timeout_id = GLib.timeout_add(
+            RESIZE_DEBOUNCE_MS, self._after_preview_resize)
+
+    def _after_preview_resize(self) -> bool:
+        self._resize_timeout_id = 0
+        self._schedule_preview(delay_ms=60)
+        return False
+
+    def _on_window_metrics_changed(self, *_args) -> None:
+        if self._closing:
+            return
+        if self._layout_timeout_id:
+            GLib.source_remove(self._layout_timeout_id)
+        self._layout_timeout_id = GLib.timeout_add(120, self._apply_responsive_layout)
+
+    def _apply_responsive_layout(self) -> bool:
+        self._layout_timeout_id = 0
+        width = self.get_width()
+        height = self.get_height()
+        if width <= 0 or height <= 0:
+            return False
+        mode = ("wide" if width >= WIDE_LAYOUT_MIN_WIDTH and width >= height * 1.2
+                else "stacked")
+        if mode != self._layout_mode:
+            self._layout_mode = mode
+            self._set_layout_mode(mode)
+        return False
+
+    def _set_layout_mode(self, mode: str) -> None:
+        if not hasattr(self, "content_box"):
+            return
+        if mode == "wide":
+            self.content_box.set_orientation(Gtk.Orientation.HORIZONTAL)
+            self.preview_column.set_vexpand(True)
+            self.preview_column.set_hexpand(True)
+            self.aspect_frame.set_size_request(-1, -1)
+            self.aspect_frame.set_vexpand(True)
+            self.controls_column.set_size_request(520, -1)
+            self.controls_column.set_vexpand(True)
+            self.controls_column.set_hexpand(False)
+        else:
+            self.content_box.set_orientation(Gtk.Orientation.VERTICAL)
+            self.preview_column.set_vexpand(False)
+            self.preview_column.set_hexpand(True)
+            self.aspect_frame.set_size_request(-1, 320)
+            self.aspect_frame.set_vexpand(False)
+            self.controls_column.set_size_request(-1, -1)
+            self.controls_column.set_vexpand(True)
+            self.controls_column.set_hexpand(True)
+
     def _schedule_preview(self, delay_ms: int = PREVIEW_DEBOUNCE_MS) -> None:
         if self._closing:
             return
@@ -753,11 +892,12 @@ class MainWindow(Gtk.ApplicationWindow):
         if self._preview_busy:
             return False
         self._preview_busy = True
+        width, height = self._preview_render_size()
+        self._last_preview_size = (width, height)
 
         def worker() -> None:
             try:
-                rgba = renderer.render_frame_rgba(
-                    spec, chart_data, frame, PREVIEW_WIDTH, PREVIEW_HEIGHT)
+                rgba = renderer.render_frame_rgba(spec, chart_data, frame, width, height)
                 png = renderer.rgba_to_png(rgba)
             except Exception as exc:  # noqa: BLE001 - shown in the status bar
                 GLib.idle_add(self._preview_failed, generation, str(exc))
@@ -775,7 +915,12 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def _apply_preview(self, generation: int, png: bytes) -> bool:
         self._preview_busy = False
-        if generation != self._preview_generation or self._closing:
+        if self._closing:
+            return False
+        if generation != self._preview_generation:
+            # A newer request arrived while this render was in flight; make sure
+            # the canvas catches up instead of keeping the stale frame.
+            self._schedule_preview(delay_ms=40)
             return False
         try:
             texture = Gdk.Texture.new_from_bytes(GLib.Bytes.new(png))
@@ -866,11 +1011,12 @@ class MainWindow(Gtk.ApplicationWindow):
         spec = self._spec()
         frame = self._current_frame()
         self._preview_busy = True
+        width, height = self._preview_render_size()
+        self._last_preview_size = (width, height)
 
         def worker() -> None:
             try:
-                rgba = renderer.render_frame_rgba(
-                    spec, chart_data, frame, PREVIEW_WIDTH, PREVIEW_HEIGHT)
+                rgba = renderer.render_frame_rgba(spec, chart_data, frame, width, height)
                 png = renderer.rgba_to_png(rgba)
             except Exception as exc:  # noqa: BLE001
                 GLib.idle_add(self._preview_failed, generation, str(exc))
@@ -1279,12 +1425,14 @@ class MainWindow(Gtk.ApplicationWindow):
         else:
             self.settings["export"]["resolution"] = "custom"
         self._sync_export_controls()
+        self._sync_preview_aspect()
         self._schedule_save()
 
     def _on_custom_size_changed(self, _spin: Gtk.SpinButton) -> None:
         self.settings["export"]["width"] = int(self.width_spin.get_value())
         self.settings["export"]["height"] = int(self.height_spin.get_value())
         self.settings["export"]["resolution"] = "custom"
+        self._sync_preview_aspect()
         self._schedule_save()
 
     def _on_fps_changed(self, spin: Gtk.SpinButton) -> None:
@@ -1780,9 +1928,12 @@ class MainWindow(Gtk.ApplicationWindow):
         height = self.picture.get_height()
         if width <= 0 or height <= 0:
             return
-        scale = min(width / PREVIEW_WIDTH, height / PREVIEW_HEIGHT)
-        content_width = PREVIEW_WIDTH * scale
-        content_height = PREVIEW_HEIGHT * scale
+        render_width, render_height = self._last_preview_size
+        if render_width <= 0 or render_height <= 0:
+            render_width, render_height = PREVIEW_WIDTH, PREVIEW_HEIGHT
+        scale = min(width / render_width, height / render_height)
+        content_width = render_width * scale
+        content_height = render_height * scale
         origin_x = (width - content_width) / 2.0
         origin_y = (height - content_height) / 2.0
         if not (origin_x <= x <= origin_x + content_width
@@ -2183,8 +2334,12 @@ class AnimatedChartsApp(Gtk.Application):
     """Gtk.Application with a single main window."""
 
     def __init__(self):
-        super().__init__(application_id=config.APP_ID,
-                         flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
+        flags = Gio.ApplicationFlags.DEFAULT_FLAGS
+        # Headless test harnesses set this so a stale D-Bus name left behind by
+        # a crashed previous run cannot turn this instance into a remote one.
+        if os.environ.get("ANIMATED_CHARTS_NON_UNIQUE") == "1":
+            flags |= Gio.ApplicationFlags.NON_UNIQUE
+        super().__init__(application_id=config.APP_ID, flags=flags)
         self.settings = config.load_settings()
         self.window: MainWindow | None = None
 

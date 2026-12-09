@@ -141,23 +141,26 @@ def _set_tick_fonts(ax, family: str, size: float, color: str) -> None:
         label.set_color(color)
 
 
-def _legend(ax, style: dict, handles, labels, ncol: int = 1) -> None:
+def _legend(ax, style: dict, handles, labels, ncol: int = 1,
+            scale: float = 1.0) -> None:
     if not style.get("show_legend", True) or not handles:
         return
     position = str(style.get("legend_position", "right"))
     anchors = {
         "right": dict(bbox_to_anchor=(1.02, 1.0), loc="upper left"),
         "left": dict(bbox_to_anchor=(-0.02, 1.0), loc="upper right"),
-        "bottom": dict(bbox_to_anchor=(0.5, -0.16), loc="upper center"),
+        "bottom": dict(bbox_to_anchor=(0.5, -0.10), loc="upper center"),
         "top": dict(bbox_to_anchor=(0.5, 1.02), loc="lower center"),
     }
+    fontsize = max(6.0, _font_size(style.get("label_size", 12), scale, 6.0) * 0.9)
     kwargs = dict(
         handles=handles,
         labels=labels,
         frameon=False,
-        fontsize=_font_size(style.get("label_size", 12), 0.85, 6.0),
+        fontsize=fontsize,
         ncol=ncol,
         labelcolor=style.get("fg", "#000000"),
+        borderaxespad=0.6,
     )
     kwargs.update(anchors.get(position, anchors["right"]))
     ax.legend(**kwargs)
@@ -189,6 +192,61 @@ def _layout(fig, style: dict, chart_type: str, has_title: bool,
             left = max(left, 0.15)
             bottom = max(bottom, 0.18)
     fig.subplots_adjust(left=left, right=right, top=top, bottom=bottom)
+
+
+def _pie_legend_position(style: dict, fig) -> str:
+    """Pick a legend anchor that fits the current figure aspect.
+
+    A left/right legend needs a wide side band; on near-square or portrait
+    canvases (e.g. the 700x900 minimum window) it would be clipped, so pie and
+    donut charts move it below the circle instead.
+    """
+
+    position = str(style.get("legend_position", "right"))
+    if position in ("left", "right"):
+        try:
+            fig_w, fig_h = fig.get_size_inches()
+        except Exception:
+            return position
+        if fig_h and fig_w / fig_h < 1.35:
+            return "bottom"
+    return position
+
+
+def _layout_pie(fig, style: dict, has_title: bool,
+                has_subtitle: bool = False) -> None:
+    """Place a square, centred axes for pie/donut leaving room for the legend.
+
+    Unlike :func:`_layout` this does not start from fixed ``subplots_adjust``
+    fractions of the whole figure: pies are square, so on wide 16:9 canvases the
+    old margins wasted most of the width and left the pie tiny and off-centre.
+    """
+
+    fig_w, fig_h = fig.get_size_inches()
+    legend_position = _pie_legend_position(style, fig)
+    show_legend = bool(style.get("show_legend", True))
+    top = 0.10 if has_title else 0.03
+    if has_title and has_subtitle:
+        top = 0.15
+    elif has_subtitle:
+        top = 0.06
+    bottom = 0.04
+    if show_legend:
+        if legend_position == "bottom":
+            bottom = 0.16
+        elif legend_position == "top":
+            top = max(top, 0.12) + 0.05
+    # Square that fits into the remaining band after title/legend reserves.
+    avail_w = max(0.05, 0.96) * fig_w
+    avail_h = max(0.05, 1.0 - top - bottom) * fig_h
+    side = min(avail_w, avail_h)
+    width_frac = side / fig_w
+    height_frac = side / fig_h
+    x0 = (1.0 - width_frac) / 2.0
+    y0 = bottom + (1.0 - top - bottom - height_frac) / 2.0
+    ax = fig.gca()
+    ax.set_position([x0, y0, width_frac, height_frac])
+    ax.set_axis_off()
 
 
 def _new_figure(width: int, height: int, style: dict, transparent: bool | None):
@@ -284,7 +342,7 @@ def _draw_bar(ax, data, style, animation, progress, scale) -> None:
             color=fg,
             alpha=alpha,
         )
-    _legend(ax, style, bars, labels, ncol=min(3, max(1, len(labels))))
+    _legend(ax, style, bars, labels, ncol=min(3, max(1, len(labels))), scale=scale)
 
 
 def _draw_barh(ax, data, style, animation, progress, scale) -> None:
@@ -314,7 +372,7 @@ def _draw_barh(ax, data, style, animation, progress, scale) -> None:
             color=fg,
             alpha=alpha,
         )
-    _legend(ax, style, bars, labels, ncol=1)
+    _legend(ax, style, bars, labels, ncol=1, scale=scale)
 
 
 def _draw_line(ax, data, style, animation, progress, scale) -> None:
@@ -356,7 +414,7 @@ def _draw_line(ax, data, style, animation, progress, scale) -> None:
                         xytext=(0, 10), ha="center",
                         fontsize=_font_size(style.get("value_size", 11), scale),
                         color=fg, alpha=alpha)
-    _legend(ax, style, [line], [labels[0]] if labels else [])
+    _legend(ax, style, [line], [labels[0]] if labels else [], scale=scale)
 
 
 def _tick_formatter(style: dict):
@@ -495,7 +553,7 @@ def _draw_function(ax, data, style, animation, func: dict, progress: float,
     if bool(func.get("markers_enabled", True)):
         _draw_function_markers(ax, func, style, expressions[0], x_min, x_max,
                                samples, scale)
-    _legend(ax, style, handles, labels, ncol=min(3, max(1, len(labels))))
+    _legend(ax, style, handles, labels, ncol=min(3, max(1, len(labels))), scale=scale)
 
 
 def _pie_geometry(animation: dict, progress: float):
@@ -509,52 +567,87 @@ def _pie_geometry(animation: dict, progress: float):
 def _draw_pie(ax, data, style, animation, progress, scale, donut: bool) -> None:
     colors = palettes.item_colors(data.items, style)
     values = [max(0.0, float(item.value)) for item in data.items]
-    total = sum(values) or 1.0
+    total = sum(values)
+    if total <= 0.0:
+        total = 1.0
     fg = style.get("fg", "#ffffff")
+    transparent = bool(style.get("background_transparent", False))
+    edge = "none" if transparent else (style.get("background") or "none")
     start, delta = _pie_geometry(animation, progress)
-    explode = []
-    if animation.get("explode", False) and progress >= 0.995:
-        explode = [0.06] * len(values)
-    else:
-        explode = [0.0] * len(values)
-    wedges, _texts = ax.pie(
-        values,
-        colors=colors,
-        startangle=start,
-        counterclock=(delta >= 0),
-        explode=explode,
-        wedgeprops={"width": 0.42, "edgecolor": style.get("background") or "none",
-                    "linewidth": 1.0} if donut else {"linewidth": 0.6,
-                                                     "edgecolor": style.get("background") or "none"},
-        radius=1.0,
-        normalize=True,
-    )
-    ax.set_aspect("equal")
-    # wedge sweep is controlled by drawing only the animated fraction:
-    # ``ax.pie`` draws full circles, so re-angle each wedge afterwards.
+    sign = -1.0 if delta < 0 else 1.0
+    progress = max(0.0, min(1.0, float(progress)))
+    # "Explode on finish": the slices push out smoothly over the last 20%.
+    explode_amount = 0.0
+    if bool(animation.get("explode", False)) and progress > 0.8:
+        tail = min(1.0, (progress - 0.8) / 0.2)
+        explode_amount = 0.07 * (tail * tail * (3.0 - 2.0 * tail))
+
+    wedges: list[Wedge] = []
+    labels: list[str] = []
     angle = start
-    for wedge, value in zip(wedges, values):
-        span = 360.0 * (value / total) * (1.0 if progress >= 1.0 else progress)
-        wedge.set_theta1(angle)
-        wedge.set_theta2(angle + (-span if delta < 0 else span))
-        if donut:
-            wedge.set_width(0.42)
-        angle += -span if delta < 0 else span
+    for value, item, color in zip(values, data.items, colors):
+        span = 360.0 * (value / total) * progress if total > 0 else 0.0
+        if span > 1e-4:
+            a0 = angle
+            a1 = angle + sign * min(span, 360.0)
+            # ``Wedge`` always sweeps counterclockwise from theta1 to theta2;
+            # passing theta2 < theta1 makes it take the long way round, so a
+            # clockwise sector (a1 < a0) must be given as (a1, a0).
+            theta1, theta2 = (a1, a0) if sign < 0 else (a0, a1)
+            mid = math.radians(angle + sign * span / 2.0)
+            centre = (math.cos(mid) * explode_amount,
+                      math.sin(mid) * explode_amount)
+            wedge = Wedge(
+                centre,
+                1.0,
+                theta1,
+                theta2,
+                width=0.42 if donut else None,
+                facecolor=color,
+                edgecolor=edge,
+                linewidth=1.0 if donut else 0.6,
+                zorder=3,
+            )
+            ax.add_patch(wedge)
+            wedges.append(wedge)
+            labels.append(item.label)
+        angle += sign * 360.0 * (value / total) * progress
+
+    # Keep the limits fixed for the whole animation: growing them only when the
+    # explode tween starts would visibly shrink the pie at the end.
+    limit = 1.2 if bool(animation.get("explode", False)) else 1.08
+    ax.set_xlim(-limit, limit)
+    ax.set_ylim(-limit, limit)
+    ax.set_aspect("equal")
     ax.set_axis_off()
-    if style.get("show_values", True):
-        alpha = max(0.0, min(1.0, (progress - 0.25) / 0.75))
+
+    if style.get("show_values", True) and progress > 0.2:
+        alpha = max(0.0, min(1.0, (progress - 0.2) / 0.8))
         angle = start
         for value in values:
-            span = 360.0 * (value / total) * (1.0 if progress >= 1.0 else progress)
-            mid = math.radians(angle + (-span / 2.0 if delta < 0 else span / 2.0))
-            radius = 0.62 if donut else 0.70
-            ax.text(radius * math.cos(mid), radius * math.sin(mid), _value_text(value, style),
-                    ha="center", va="center",
+            span = 360.0 * (value / total) * progress
+            # Tiny slices get no inline label: on a pie it would overlap the
+            # neighbouring values and the slice border.
+            if value > 0 and span >= 8.0:
+                mid = math.radians(angle + sign * span / 2.0)
+                radius = 0.79 if donut else 0.70
+                ax.text(
+                    radius * math.cos(mid),
+                    radius * math.sin(mid),
+                    _value_text(value, style),
+                    ha="center",
+                    va="center",
                     fontsize=_font_size(style.get("value_size", 11), scale),
-                    color=fg, alpha=alpha)
-            angle += -span if delta < 0 else span
-    _legend(ax, style, wedges, [item.label for item in data.items],
-            ncol=1 if str(style.get("legend_position", "right")) != "bottom" else 2)
+                    color=fg,
+                    alpha=alpha,
+                )
+            angle += sign * span
+
+    legend_style = style
+    if _pie_legend_position(style, ax.figure) != str(style.get("legend_position", "right")):
+        legend_style = dict(style, legend_position=_pie_legend_position(style, ax.figure))
+    ncol = 2 if str(legend_style.get("legend_position", "right")) == "bottom" else 1
+    _legend(ax, legend_style, wedges, labels, ncol=ncol, scale=scale)
 
 
 # ---------------------------------------------------------------- public API
@@ -586,7 +679,7 @@ def render_frame_rgba(spec: dict, data, frame: int, width: int, height: int,
                 _layout(fig, style, chart_type, has_title, has_subtitle)
                 _draw_line(ax, data, style, animation, progress, scale)
             elif chart_type in ("pie", "donut"):
-                _layout(fig, style, chart_type, has_title, has_subtitle)
+                _layout_pie(fig, style, has_title, has_subtitle)
                 _draw_pie(ax, data, style, animation, progress, scale,
                           donut=(chart_type == "donut"))
             else:

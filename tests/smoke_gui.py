@@ -117,6 +117,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 
 from animated_charts import app as app_mod  # noqa: E402
+os.environ.setdefault("ANIMATED_CHARTS_NON_UNIQUE", "1")  # noqa: E402
 from animated_charts import config, data as data_mod, i18n, palettes, presets, renderer  # noqa: E402
 
 
@@ -210,6 +211,47 @@ def check_window(r: Runner) -> object:
     assert window.get_height() >= 900, window.get_height()
     print(f"     window size: {window.get_width()}x{window.get_height()}", flush=True)
     window.set_default_size(700, 900)
+    return True
+
+
+def check_adaptive_layout_modes(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    window._set_layout_mode("wide")
+    assert window.content_box.get_orientation() == Gtk.Orientation.HORIZONTAL
+    assert window.aspect_frame.get_vexpand() is True
+    assert window.controls_column.get_size_request() == (520, -1)
+    assert window.preview_column.get_hexpand() is True
+    window._set_layout_mode("stacked")
+    assert window.content_box.get_orientation() == Gtk.Orientation.VERTICAL
+    assert window.aspect_frame.get_size_request() == (-1, 320)
+    assert window.controls_column.get_hexpand() is True
+    return True
+
+
+def check_adaptive_preview_size(r: Runner) -> object:
+    window = r.window
+    assert window is not None
+    export = window.settings["export"]
+    previous = (export.get("width"), export.get("height"))
+    try:
+        export["width"], export["height"] = 1920, 1080
+        window._sync_preview_aspect()
+        assert abs(window.aspect_frame.get_ratio() - 16.0 / 9.0) < 0.01
+        width, height = window._preview_render_size()
+        assert width % 2 == 0 and height % 2 == 0, (width, height)
+        assert abs(width / height - 16.0 / 9.0) < 0.05, (width, height)
+        assert width <= app_mod.PREVIEW_MAX_WIDTH, (width, height)
+        assert height <= app_mod.PREVIEW_MAX_HEIGHT, (width, height)
+
+        export["width"], export["height"] = 700, 900
+        window._sync_preview_aspect()
+        width, height = window._preview_render_size()
+        assert width % 2 == 0 and height % 2 == 0, (width, height)
+        assert abs(width / height - 700.0 / 900.0) < 0.05, (width, height)
+    finally:
+        export["width"], export["height"] = previous
+        window._sync_preview_aspect()
     return True
 
 
@@ -694,6 +736,8 @@ def main() -> int:
     runner = Runner([
         ("app-starts", check_start),
         ("window-700x900-minimum", check_window),
+        ("adaptive-layout-modes", check_adaptive_layout_modes),
+        ("adaptive-preview-size", check_adaptive_preview_size),
         ("ffmpeg-detected-no-banner", check_ffmpeg),
         ("notebook-four-panels", check_notebook),
         ("preview-texture", check_preview),

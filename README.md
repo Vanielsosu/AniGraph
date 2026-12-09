@@ -22,6 +22,14 @@ export to video, GIF or images.
   show legend with four legend positions, light/dark theme.
 - **Animation panel** — chart type, six easings, animation duration, hold time,
   loop, pie/donut rotation direction, initial start angle and explode-on-finish.
+- **Clean pie / donut charts** — every slice is its own explicit wedge, so slice
+  angles and colours always match, zero-value slices are skipped instead of
+  leaving labels or hairlines, tiny-slice value labels are omitted, and the
+  explode-on-finish effect is a smooth tween.
+- **Adaptive layout** — the live preview follows the export aspect ratio and
+  re-renders to the widget size; at 1280 px and wider the window switches to a
+  side-by-side preview/controls layout, and pie/donut charts fill 16:9 canvases
+  with the legend moving below the circle on narrow or portrait windows.
 - **Function graphs** — up to three `f(x)` expressions (`np` names available),
   custom x-range and sample count, optional area fill, dashed axis guide lines
   for marked points and values shown next to every point. Mark points by typing
@@ -131,15 +139,17 @@ Settings and the recent-presets list are stored in
 `~/.config/animated_charts/` (`settings.json`, `recent_presets.json`). Point
 `ANIMATED_CHARTS_CONFIG_DIR` or `XDG_CONFIG_HOME` elsewhere to isolate a run;
 when the directory is not writable the app keeps settings in memory and warns in
-the status bar.
+the status bar. Headless test harnesses set `ANIMATED_CHARTS_NON_UNIQUE=1` so a
+stale D-Bus name from a crashed previous run cannot turn the instance into a
+remote one.
 
 ## Tests
 
 ```bash
 source ../animated-charts-venv/bin/activate
-python -m pytest -q                                   # 258 unit/integration tests
+python -m pytest -q                                   # 270 unit/integration tests
 xvfb-run -a -s "-screen 0 1400x1200x24" \
-    python tests/smoke_gui.py                         # 38 end-to-end GUI checks
+    python tests/smoke_gui.py                         # 40 end-to-end GUI checks
 ```
 
 - `tests/test_palettes.py`, `test_data.py`, `test_ffmpeg_progress.py`,
@@ -148,13 +158,16 @@ xvfb-run -a -s "-screen 0 1400x1200x24" \
   unit tests.
 - `tests/test_renderer.py` — matplotlib frame rendering (shapes, palettes,
   transparency, animation progress).
+- `tests/test_renderer_pie.py` — pie/donut regressions: slice shares and
+  colours, cw/ccw orientation, zero-slice skipping, 16:9 fill, portrait legend
+  placement, transparent/opaque backgrounds and progress-to-area scaling.
 - `tests/test_exporter.py` — real ffmpeg exports (MP4/WebM/GIF/APNG/PNG
   sequence) verified with `ffprobe`, plus cancellation and failure paths.
 - `tests/smoke_gui.py` — builds the real window under Xvfb and walks through
   preview, scrubbing, playback, all five panels, function markers, validation
   errors, presets, projects, drag & drop, batch and current-frame export,
-  RU↔EN switching, system theme, a GIF export through the UI and settings
-  persistence.
+  RU↔EN switching, system theme, adaptive layout modes and preview sizing, a
+  GIF export through the UI and settings persistence.
 
 ## Project layout
 
